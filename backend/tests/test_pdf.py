@@ -39,7 +39,7 @@ def test_pdfs_after_submission_with_indic_text_math_and_code(client):
     r = client.get(f"/api/sessions/{sid}/documents/answer-script.pdf")
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and r.content[:5] == b"%PDF-"
     reader = PdfReader(io.BytesIO(r.content))
-    text = "".join(p.extract_text() for p in reader.pages)
+    text = unicodedata.normalize("NFKC", "".join(p.extract_text() for p in reader.pages))
     root = client.get(f"/api/sessions/{sid}/state").json()["final_root_hash"]
     assert "Official Answer Script" in text and root[:32] in text.replace("\n", "")
     assert "<script>" in text  # candidate text printed literally, never executed as markup
