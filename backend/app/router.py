@@ -58,10 +58,14 @@ def _num(s: str) -> int | None:
     return int(s) if s.isdigit() else NUM_WORDS.get(s)
 
 
+def plain(transcript: str) -> str:
+    """The lower-cased, punctuation-free text offline() parses: its text arguments are slices of this."""
+    return " ".join(re.sub(r"[^\w\s']", " ", transcript.lower()).split())
+
+
 def offline(transcript: str, question_count: int) -> tuple[str, dict] | None:
     """Deterministic English/Hinglish command grammar. Returns (tool, args) or None."""
-    t = re.sub(r"[^\w\s']", " ", transcript.lower())
-    t = " ".join(t.split())
+    t = plain(transcript)
     rules: list[tuple[str, callable]] = [
         (rf"^(?:go to |open |jump to |move to |sawal |question number )?(?:question |q )?{N}(?: question| sawal)?$",
          lambda m: ("navigate_exam", {"action": "goto", "question_number": _num(m.group(1))})),

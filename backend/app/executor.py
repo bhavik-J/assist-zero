@@ -187,9 +187,14 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
     t = normalise(transcript)
     count = len(questions(s))
     off = router.offline(t, count)
-    # An edit only rewrites the candidate's own words (like dictation, which the guard never reads): "replace prove
-    # with show" is not a request for help.
-    if (not off or off[0] != "edit_answer") and (cat := policy.check(t)):
+    # An edit only rewrites the candidate's own words (like dictation, which the guard never reads), so the guard reads
+    # the command without them: "replace prove with show" is not a request for help.
+    guarded = t
+    if off and off[0] == "edit_answer":
+        guarded = router.plain(t)
+        for part in filter(None, (off[1]["find"], off[1]["replacement"])):
+            guarded = guarded.replace(part, " ", 1)
+    if cat := policy.check(guarded):
         return _malpractice(db, s, q, t, cat, "policy_guard")
 
     route, note = None, None
