@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { invigilatorLogin, setupFrozen, startExam } from './helpers'
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'wcag2aaa']
@@ -48,6 +48,58 @@ test('dictionary, console, Q2–Q4 and invigilator pages pass axe', async ({ pag
   await inv.getByRole('link', { name: /Open/ }).first().click()
   await expect(inv.getByText(/Live audit feed/)).toBeVisible()
   await scan(inv, 'invigilator-detail')
+})
+
+/** The free Netlify plan pins this badge over the corner of every page, above everything, and does not allow hiding it. */
+const addNetlifyBadge = (page: Page) => page.evaluate(() => {
+  const badge = Object.assign(document.createElement('iframe'), { id: 'nl-badge-frame', title: 'Powered by Netlify' })
+  badge.style.cssText = 'position:fixed;bottom:0;right:0;width:201px;height:64px;border:0;z-index:2147483645'
+  document.body.append(badge)
+})
+
+/** Would a press on the lower right corner, the part nearest the badge, reach it? Scrolls like a user would. */
+async function reachable(target: Locator) {
+  const { width, height } = (await target.boundingBox())!
+  await target.click({ trial: true, timeout: 3000, position: { x: width - 8, y: height - 8 } })
+}
+
+test("small phone: Netlify's badge leaves the setup button free", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 360, height: 640 } })).newPage()
+  await page.goto('/')
+  await page.getByLabel('Candidate name').fill('Ananya Rao')
+  await addNetlifyBadge(page)
+  await reachable(page.getByRole('button', { name: /continue to dictionary/i }))
+})
+
+test("small phone: the exam buttons fit, stay clear of Netlify's badge and keep their place in Blindfold mode", async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 360, height: 640 } })).newPage()
+  await startExam(page)
+  await addNetlifyBadge(page)
+  const bar = ['Previous', 'Read', 'Next', 'Dictate', 'Command'].map((name) => page.getByRole('button', { name, exact: true }))
+  for (const font of ['x-large', 'normal']) {
+    await page.evaluate((size) => { document.documentElement.dataset.font = size }, font)
+    for (const button of bar) {
+      await reachable(button)
+      const spare = await button.evaluate((b) => {
+        const label = document.createRange()
+        label.selectNodeContents(b)
+        const [l, box] = [label.getBoundingClientRect(), b.getBoundingClientRect()]
+        return Math.min(l.left - box.left, box.right - l.right)
+      })
+      expect(spare, `space beside "${await button.innerText()}" at font size ${font}`).toBeGreaterThanOrEqual(2)
+    }
+  }
+  await reachable(page.getByText('All changes saved.'))  // the end of the page is not hidden behind the buttons
+  const places = () => Promise.all(bar.map((button) => button.boundingBox()))
+  const before = await places()
+  await page.getByRole('button', { name: 'Blindfold' }).click()
+  for (const button of bar) await reachable(button)
+  expect(await places()).toEqual(before)  // a blind student finds them where they were
+  for (const [width, height] of [[360, 640], [640, 360]]) {  // upright and sideways
+    await page.setViewportSize({ width, height })
+    const [exit, top] = [(await page.getByRole('button', { name: /exit blindfold/i }).boundingBox())!, (await places())[0]!.y]
+    expect(exit.y >= 0 && exit.y + exit.height <= top, `the way out is in view above the buttons at ${width}x${height}`).toBe(true)
+  }
 })
 
 test('phone width (375px): no horizontal page scroll on any screen', async ({ browser }) => {
