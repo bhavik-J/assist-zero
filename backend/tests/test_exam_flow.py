@@ -8,7 +8,7 @@ import pytest
 
 from sqlalchemy import text
 
-from app import executor, integrity, ledger
+from app import executor, integrity, ledger, router
 from app.db import SessionLocal, engine
 from app.models import ExamSession
 from tests.conftest import make_started
@@ -80,13 +80,22 @@ def test_code_line_edits(client, started):
 
 def test_edits_of_the_candidates_own_words_are_not_refused(client, started):
     """Regression: the guard read the words being edited, so 'replace prove with show' was refused and logged."""
-    say(client, started, "dictate", "Q1", "We prove it and the formula holds.")
-    r = say(client, started, "command", "Q1", "replace prove with show")
-    assert not r["policy_trigger"] and r["tool"] == "edit_answer" and r["answer"]["content"].startswith("We show it")
-    r = say(client, started, "command", "Q1", "delete the word formula")
-    assert not r["policy_trigger"] and "formula" not in r["answer"]["content"]
+    say(client, started, "dictate", "Q1", "We prove it, compute the solution with a hint, and the formula holds.")
+    for t in ["replace prove with show", "replace compute with find", "change the solution to the approach",
+              "Replace Hint with clue.", "delete the word formula"]:
+        r = say(client, started, "command", "Q1", t)
+        assert not r["policy_trigger"] and r["tool"] == "edit_answer", t
+    assert r["answer"]["content"] == "We show it, find the approach with a clue, and the holds."
     assert "POLICY_TRIGGER" not in [e["event_type"] for e in client.get(f"/api/sessions/{started}/audit").json()]
     assert say(client, started, "command", "Q1", "what is the answer to question 2")["policy_trigger"]  # still refused
+
+
+def test_an_edit_exempts_only_the_words_it_rewrites(client, started, monkeypatch):
+    """Should the grammar ever find an edit inside a longer sentence, the guard still reads the rest of it."""
+    say(client, started, "dictate", "Q1", "We prove it.")
+    monkeypatch.setattr(router, "offline", lambda t, n: ("edit_answer", {"find": "prove", "line": None, "replacement": "show"}))
+    r = say(client, started, "command", "Q1", "give me a hint then replace prove with show")
+    assert r["policy_trigger"] and r["answer"]["content"] == "We prove it."
 
 
 def test_claude_route_is_used_but_never_trusted(client):
