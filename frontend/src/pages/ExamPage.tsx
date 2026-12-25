@@ -407,39 +407,34 @@ export function ExamPage() {
           </Section>
         </div>
       </div>
-      {/* Phones and tablets have no keyboard shortcuts: keep the voice keys and navigation under the thumb. */}
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.3)] lg:hidden">
+      {blindfold && <Blindfold mode={mode} questionNumber={q.number} onExit={() => setBlindfold(false)} />}
+      {/* Phones and tablets have no keyboard shortcuts: keep the voice keys and navigation under the thumb, in the same place in Blindfold mode. */}
+      <div className={`fixed inset-x-0 bottom-0 z-60 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--badge,0px))] lg:hidden ${blindfold ? 'bg-black' : 'border-t border-line bg-surface shadow-[0_-4px_12px_rgba(0,0,0,0.3)]'}`}>
         <TouchControls mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
           onNav={(action) => void button('navigate_exam', { action, question_number: null })} />
       </div>
-      {blindfold && (
-        <Blindfold mode={mode} questionNumber={q.number} onExit={() => setBlindfold(false)}>
-          <TouchControls mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
-            onNav={(action) => void button('navigate_exam', { action, question_number: null })} />
-        </Blindfold>
-      )}
     </div>
   )
 }
 
 function TouchControls({ mode, locked, onDown, onUp, onNav }: { mode: Mode; locked: boolean; onDown: (m: Exclude<Mode, 'IDLE'>) => void; onUp: () => void; onNav: (action: 'previous' | 'read_question' | 'next') => void }) {
-  const nav = `${btnSecondary} min-w-0 flex-1 gap-1 px-2`
+  const nav = `${btnSecondary} min-w-0 flex-1 px-0!`
   return (
     <div className="mx-auto w-full max-w-2xl space-y-2">
       <div className="flex gap-2">
         <button type="button" className={nav} disabled={locked} onClick={() => onNav('previous')} aria-keyshortcuts="Control+Shift+ArrowLeft">
-          <ChevronLeft aria-hidden className="size-5 shrink-0" />Previous
+          <ChevronLeft aria-hidden className="size-5 shrink-0 max-sm:hidden" />Previous
         </button>
         <button type="button" className={nav} disabled={locked} onClick={() => onNav('read_question')} aria-keyshortcuts="Control+Shift+Q">
           <Volume2 aria-hidden className="size-5" />Read
         </button>
         <button type="button" className={nav} disabled={locked} onClick={() => onNav('next')} aria-keyshortcuts="Control+Shift+ArrowRight">
-          Next<ChevronRight aria-hidden className="size-5 shrink-0" />
+          Next<ChevronRight aria-hidden className="size-5 shrink-0 max-sm:hidden" />
         </button>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <HoldButton label="Dictate" combo="" variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => onDown('DICTATE')} onUp={onUp} className="min-h-16 w-full px-2" />
-        <HoldButton label="Command" combo="" variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full px-2" />
+        <HoldButton label="Dictate" combo="" variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => onDown('DICTATE')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
+        <HoldButton label="Command" combo="" variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
       </div>
     </div>
   )

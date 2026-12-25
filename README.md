@@ -109,6 +109,7 @@ flowchart TD
 * A bottom touch bar on phones and tablets: Previous, Read, Next, and hold-to-talk Dictate and Command.
 * Touch controls in Blindfold mode, since phones have no keyboard shortcuts.
 * Hold buttons no longer get cancelled by long-press menus, text selection or scrolling.
+* The touch buttons keep their place in Blindfold mode, their labels fit at the largest font size, and the badge that Netlify's free plan adds no longer covers them.
 * A two-column question list on small screens.
 * The app can be installed to an Android home screen: web app manifest, icon and theme colour.
 * New keyboard shortcuts: `Ctrl+Shift+Q` reads the question, and `Ctrl+Shift+Arrow` moves between questions.
