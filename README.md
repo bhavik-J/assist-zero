@@ -270,7 +270,7 @@ Every other setting is described in [`.env.example`](.env.example).
 ## Speech: what to expect
 
 * **Accuracy.** In a test with 294 computer-voice recordings of exam phrases, 77% came out exactly as if typed: maths 83%, commands 84%, essay sentences 71% and code 68%. Most misses are a single wrong word, such as "weight" for "wait". It has not been tested with real students yet, so try it with your own voice first.
-* **Marks, options and spelling.** In smaller tests of the same kind, 52 of 54 recordings had every spoken mark right, all 12 of "option A" to "option D" were right, and spelled words were right in 11 of 12 cases with a word for each letter, but in only 18 of 24 with single letters.
+* **Marks, options and spelling.** In smaller tests of the same kind, 52 of 54 recordings had every spoken mark right, and all 12 of "option A" to "option D" were right. Spelled words were right in 65 of 68 with a word for each letter ("H for hat"), but in only 18 of 24 with single letters.
 * **Recognition can change grammar.** It is trained on correct English: of 30 recordings with a mistake in the sentence, it changed 12 ("I has finished" became "I have finished"). This cannot be switched off. In language papers the sentence is therefore read back at once, and the answer script tells the examiner.
 * **Predictive text on phones, tablets and Macs.** A web page can only ask the keyboard to stop suggesting words. For language papers, also switch it off in the device's keyboard settings.
 * **Speed.** On one processor core, words are in the answer about a second after the key is released, even after 40 seconds of speech.

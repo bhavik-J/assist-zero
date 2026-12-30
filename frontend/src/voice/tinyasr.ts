@@ -16,8 +16,14 @@ interface Exports {
 const RATE = 16000
 const BEAM = 4
 const HINT_WEIGHT = 3 // the default (1.5) still misses many technical words
-const SHORT = 8 * RATE
+const KEPT = 30 * RATE // 2 MB: a longer recording gets no second try
 const SILENT = 0.02 // louder than a quiet room
+
+/** What a student says for the letters of a word. Listening for exactly this gets more words right than listening for anything. */
+const SPELLING = `apple ball cat dog egg fish goat hat ink jug kite lion mango nest orange pen queen rabbit sun tiger umbrella van watch
+  xray yellow zebra`.split(/\s+/).map((word) => `${word[0].toUpperCase()} for ${word}`)
+const SPELLING_WEIGHT = 2 // a stronger hint adds letters that nobody said
+const SPELLED = /^spell\b/i
 
 export class Tinyasr {
   private readonly x: Exports
@@ -25,7 +31,7 @@ export class Tinyasr {
   private file = 0
   private hints: string[] = []
   private words: string[] = []
-  private heard: Float32Array[] | null = null // while it is short enough for a second try
+  private heard: Float32Array[] | null = null // while a second try is possible
 
   private constructor(x: Exports, models: number) { this.x = x; this.models = models }
 
@@ -48,7 +54,7 @@ export class Tinyasr {
   push(pcm: Float32Array): string {
     if (!this.file) return ''
     this.heard?.push(pcm.slice())
-    if (this.heard && length(this.heard) > SHORT) this.heard = null
+    if (this.heard && length(this.heard) > KEPT) this.heard = null
     this.feed(pcm)
     return this.words.join(' ')
   }
@@ -59,10 +65,10 @@ export class Tinyasr {
     const all = join(this.heard ?? [])
     const peak = all.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
     // A very short phrase sometimes comes back empty. Louder and with silence around it, it is usually heard.
-    if (!text && peak > SILENT) {
-      this.open()
-      this.feed(join([new Float32Array(RATE / 2), all.map((v) => (v * 0.9) / peak), new Float32Array(RATE)]))
-      text = this.close()
+    if (!text && peak > SILENT) text = this.again(join([new Float32Array(RATE / 2), all.map((v) => (v * 0.9) / peak), new Float32Array(RATE)]))
+    if (SPELLED.test(text)) {
+      const letters = this.again(all, SPELLING, SPELLING_WEIGHT)
+      if (SPELLED.test(letters)) text = letters
     }
     this.heard = null
     return text
@@ -74,11 +80,17 @@ export class Tinyasr {
     this.heard = null
   }
 
-  private open(): void {
+  private again(pcm: Float32Array, hints?: string[], weight?: number): string {
+    this.open(hints, weight)
+    this.feed(pcm)
+    return this.close()
+  }
+
+  private open(hints = this.hints, weight = HINT_WEIGHT): void {
     const { x } = this
     this.words = []
     this.file = withText(x, 'en', (lang) => checked(x, (err, n) => x.tinyasr_file_new(this.models, lang, BEAM, err, n)))
-    if (this.hints.length) withText(x, this.hints.join(', '), (p) => x.tinyasr_file_set_context(this.file, p, 0, 0, HINT_WEIGHT))
+    if (hints.length) withText(x, hints.join(', '), (p) => x.tinyasr_file_set_context(this.file, p, 0, 0, weight))
   }
 
   private feed(pcm: Float32Array): void {

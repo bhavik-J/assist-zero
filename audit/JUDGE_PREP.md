@@ -119,6 +119,6 @@ The previous AI-generated version of this file is in git history: `git show 8913
 | Database? | SQLite (Postgres optional), AES-GCM encrypted fields. |
 | Languages? | English only. |
 | Is the UDID real? | No, these are clearly labelled simulated profiles. There's no DigiLocker integration. |
-| Tests? | 256 backend, 126 frontend unit, 39 Playwright E2E incl. accessibility, red-team and the real speech recogniser. |
+| Tests? | 266 backend, 127 frontend unit, 39 Playwright E2E incl. accessibility, red-team and the real speech recogniser. |
 | Biggest limitation? | Live integrations not yet tested with real keys; the regex guard over-refuses; single-process, single-exam demo. |
 | What would you build next? | Re-issue flow for a candidate's session, KMS-held signing keys, server-side auto-submit at time-out, multi-exam support. |

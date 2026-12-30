@@ -42,9 +42,18 @@ test('a damaged model is refused with a reason', () => {
 test('a long recording is not kept in memory', () => {
   const kept = () => (asr as unknown as { heard: Float32Array[] | null }).heard
   asr.start([])
-  asr.push(new Float32Array(7 * 16000))
-  expect(kept()).toHaveLength(1) // short so far: may need a second try
+  asr.push(new Float32Array(29 * 16000))
+  expect(kept()).toHaveLength(1) // may need a second try
   asr.push(new Float32Array(2 * 16000))
   expect(kept()).toBeNull()
   expect(asr.finish()).toBe('')
+})
+
+test('a word that is spelled "R for rabbit, E for egg" is heard as exactly that', () => {
+  const pcm = recording('spell-receive')
+  asr.start([])
+  for (let i = 0; i < pcm.length; i += 16000) asr.push(pcm.subarray(i, i + 16000))
+  const heard = asr.finish()
+  expect(heard).toMatch(/^spell .*rabbit.* egg.* cat.* egg.* ink.* van.* egg/i)
+  expect(heard).not.toMatch(/e4|eephor/i) // how "E for" comes back without the second try
 })

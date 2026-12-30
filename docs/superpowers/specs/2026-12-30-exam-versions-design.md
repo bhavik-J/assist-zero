@@ -24,8 +24,9 @@ as "next paragraph" were written into the answer as words.
 - "the colon" and "a new line of products" stay words. "a full stop" is a command, because recognition splits names
   ("Priya" comes back as "Pri a"). "word comma" writes the word. "period" is no command: it is a common word in answers.
 - Capitals in language papers: "capital letter Delhi". Only "I" and abbreviations have them by themselves.
-- "Spell H for hat, O for orange": the sample words are recognised far better than letters (11 of 12 words right, against
-  18 of 24), even where the "for" is garbled. Unclear letters write nothing.
+- "Spell H for hat, O for orange": the sample words are recognised far better than letters. A recording that starts with
+  "spell" is listened to a second time, expecting "A for apple", "B for ball" and so on: 65 of 68 words right, against 56
+  of 64 without it and 18 of 24 with single letters. Unclear letters write nothing.
 - Options count only as whole phrases ("option B"), and never through Claude.
 - Typed words count as the student's own spelling, so text from elsewhere cannot be pasted into a language paper.
 
