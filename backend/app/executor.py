@@ -14,12 +14,15 @@ from . import ledger, policy, router
 from .api import exam_or_404
 from .grammar_code import append_code, compile_line, fragment, spoken_code, spoken_line
 from .grammar_math import compile_math
+from .grammar_prose import MARKS_ONLY, compose, join_prose, spell_out, spoken
 from .integrity import check as integrity
-from .integrity import WORD, essay_text, find_verbatim, join_prose, normalise
+from .integrity import WORD, find_verbatim, normalise
 from .models import Answer, ExamSession
 from .router import Route, RouterUnavailable
 
-TYPE_LABEL = {"essay": "essay", "math": "mathematics", "code": "programming", "data": "data interpretation"}
+TYPE_LABEL = {"essay": "essay", "math": "mathematics", "code": "programming", "data": "data interpretation",
+              "mcq": "multiple choice"}
+LETTERS = "ABCDEF"
 MAX_ANSWER = 50_000
 _locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 
@@ -46,6 +49,18 @@ def _aware(dt: datetime) -> datetime:
 
 def remaining_seconds(s: ExamSession) -> int:
     return max(0, int((_aware(s.ends_at) - now()).total_seconds())) if s.ends_at else s.total_minutes * 60
+
+
+def language_paper(s: ExamSession) -> bool:
+    return exam_or_404(s.exam_id)["language_paper"]
+
+
+def marks(q: dict) -> str:
+    return f"{q['marks']} mark{'' if q['marks'] == 1 else 's'}"
+
+
+def spoken_options(q: dict) -> str:
+    return " ".join(f"Option {letter}: {text}." for letter, text in zip(LETTERS, q.get("options", [])))
 
 
 def questions(s: ExamSession) -> list[dict]:
@@ -151,27 +166,36 @@ def submit(db: Session, s: ExamSession, by: str = "candidate") -> None:
 def dictate(db: Session, s: ExamSession, qid: str, transcript: str) -> dict:
     require_active(s)
     q = question(s, qid)
+    if q["type"] == "mcq":  # there is nothing to dictate, so both keys take a command
+        return command(db, s, qid, transcript)
     t = normalise(transcript)
     route = Route("append_answer", {"text": t}, "none")
     return _append(db, s, q, t, t, route, "DICTATE")
 
 
+def _read_exactly(text: str, words: list[str]) -> str:
+    """Language papers: what was written with its marks and capitals, then each spelled word letter by letter."""
+    return ". ".join([spoken(text)] * (words != [text]) + [f"{w}: {spell_out(w)}" for w in words])
+
+
 def _append(db: Session, s: ExamSession, q: dict, text: str, transcript: str, route: Route, mode: str) -> dict:
     a = answer(db, s.id, q["id"])
-    old = a.content
+    old, spelled = a.content, []
     if q["type"] == "code":
         new = append_code(old, text)
     elif q["type"] == "math":
         new = f"{old}\n{text}" if old else text
     else:
-        new = join_prose(old, essay_text(text))
+        if mode != "PROMOTE":  # rough work became text when it was dictated
+            text, spelled = compose(text, language_paper(s))
+        new = join_prose(old, text)
     if len(new) > MAX_ANSWER:
         raise ActionError("This answer has reached the maximum length.")
-    integrity(old, new, transcript)
+    integrity(old, new, transcript, *spelled)
     a.content = new
     seq = _log(db, s, "ANSWER_APPEND", {"mode": mode, "router": route.router, "tool": "append_answer",
                                         "question_id": q["id"], "transcript": transcript, "diff": diff(old, new),
-                                        "integrity": "VERIFIED", "answer_sha256": sha(new)})
+                                        "integrity": "VERIFIED", "answer_sha256": sha(new)} | ({"spelled": spelled} if spelled else {}))
     extra = {}
     if q["type"] == "math":
         m = compile_math(text)
@@ -179,8 +203,10 @@ def _append(db: Session, s: ExamSession, q: dict, text: str, transcript: str, ro
         speech = m["spoken"] if m["latex"] else f"{m['error']} Your words were kept as typed text."
     elif q["type"] == "code":
         speech = spoken_line(new.split("\n")[-1])
+    elif language_paper(s):
+        speech = _read_exactly(text, spelled)
     else:
-        speech = "Added."
+        speech = " ".join(["Added.", *(f"{w}: {spell_out(w)}." for w in spelled)])
     return _result(speech, route, q, a, seq, mode=mode, **extra)
 
 
@@ -189,8 +215,12 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
     require_active(s)
     q = question(s, qid)
     t = normalise(transcript)
+    if q["type"] == "mcq" and (done := _mcq_command(db, s, q, t)):
+        return done
     count = len(questions(s))
     off = router.offline(t, count)
+    if q["type"] in ("essay", "data", "code") and MARKS_ONLY.fullmatch(t):  # "full stop" with the wrong key is still clear
+        off = ("append_answer", {"text": t})
     # An edit only rewrites the candidate's own words (like dictation, which the guard never reads): "replace prove
     # with show" is not a request for help.
     if (not off or off[0] != "edit_answer") and (cat := policy.check(t)):
@@ -198,6 +228,8 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
 
     route, note = None, None
     try:
+        if language_paper(s) or q["type"] == "mcq":
+            raise RouterUnavailable("AI commands are off in this paper")
         name, args = router.claude(t, q["number"], q["type"], count, claude_client)
         model = router.validated(name, args)
         route = _anchor(Route(name, model.model_dump(), "claude"), t)
@@ -216,6 +248,36 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
     result = execute(db, s, q, route, t)
     result["router_note"] = note
     return result
+
+
+def _mcq_command(db: Session, s: ExamSession, q: dict, transcript: str) -> dict | None:
+    if (letter := router.option(transcript)) is not None:
+        return _choose(db, s, q, letter, {"mode": "COMMAND", "router": "offline_rules", "tool": "choose_option", "transcript": transcript})
+    if letter := router.options_to_read(transcript):
+        text = spoken_options(q) if letter == "all" else f"Option {letter}: {_option(q, letter)}."
+        route = Route("read_back", {}, "offline_rules")
+        seq = _log(db, s, "READ_BACK", {"router": route.router, "tool": route.tool, "target": f"options: {letter}", "question_id": q["id"]})
+        return _result(text, route, q, answer(db, s.id, q["id"]), seq)
+    return None
+
+
+def _option(q: dict, letter: str) -> str:
+    n = LETTERS.index(letter)
+    if n >= len(q["options"]):
+        raise ActionError(f"There is no option {letter}. This question has options A to {LETTERS[len(q['options']) - 1]}.", 422)
+    return q["options"][n]
+
+
+def _choose(db: Session, s: ExamSession, q: dict, letter: str, how: dict) -> dict:
+    """The answer to a multiple-choice question is the letter of the option, or empty."""
+    a = answer(db, s.id, q["id"])
+    text, old = letter and _option(q, letter), a.content
+    a.content = letter
+    speech = ("Answer cleared." if old else "There was no answer to clear.") if not letter else (
+        f"Changed from {old} to {letter}: {text}." if old not in ("", letter) else f"Option {letter} chosen: {text}.")
+    seq = _log(db, s, "ANSWER_EDIT" if how["mode"] == "COMMAND" else "KEYBOARD_EDIT",
+               how | {"question_id": q["id"], "diff": diff(old, letter), "answer_sha256": sha(letter)})
+    return _result(speech, Route(how["tool"], {}, how["router"]) if "tool" in how else None, q, a, seq)
 
 
 def _anchor(route: Route, transcript: str, strict: bool = True) -> Route:
@@ -244,6 +306,8 @@ def _malpractice(db: Session, s: ExamSession, q: dict, transcript: str, category
 
 def execute(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -> dict:
     args = route.args
+    if q["type"] == "mcq" and (route.tool in ("append_answer", "edit_answer") or args.get("action") == "promote"):
+        raise ActionError("This is a multiple-choice question. Say option and the letter, for example option B.", 422)
     if route.tool == "navigate_exam":
         return _navigate(db, s, q, route)
     if route.tool == "append_answer":
@@ -268,10 +332,10 @@ def _navigate(db: Session, s: ExamSession, q: dict, route: Route) -> dict:
         target = qs[n - 1]
         a = answer(db, s.id, target["id"])
         state = "answered" if a.content.strip() else "not attempted"
-        speech = (f"Question {n}, {TYPE_LABEL[target['type']]}, {target['marks']} marks, {state}"
-                  f"{', marked for review' if a.marked_for_review else ''}. {target['prompt']}")
+        speech = (f"Question {n}, {TYPE_LABEL[target['type']]}, {marks(target)}, {state}"
+                  f"{', marked for review' if a.marked_for_review else ''}. {target['prompt']} {spoken_options(target)}").strip()
     elif action == "read_question":
-        speech = f"Question {q['number']}. {q['prompt']} {q.get('guidance', '')}".strip()
+        speech = f"Question {q['number']}. {q['prompt']} {q.get('guidance', '')} {spoken_options(q)}".strip()
     elif action == "read_chart":
         speech = q.get("audio_description") or "This question has no chart."
     elif action == "toggle_review":
@@ -288,8 +352,15 @@ def _navigate(db: Session, s: ExamSession, q: dict, route: Route) -> dict:
 
 def _edit(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -> dict:
     a = answer(db, s.id, q["id"])
-    old, args = a.content, route.args
-    if args["line"] is not None:
+    old, args, spelled = a.content, route.args, []
+    if args["last"]:
+        if not old.strip():
+            raise ActionError("Your answer is empty. Nothing was deleted.", 422)
+        split = {"word": r"\s+", "sentence": r"(?<=[.?!])\s+|\n+", "line": r"\n", "paragraph": r"\n\n+"}[args["last"]]
+        gone = re.split(split, old.strip())[-1]
+        new = old.rstrip()[:-len(gone)].rstrip()
+        speech = f"Deleted: {gone.strip().rstrip('.')}."
+    elif args["line"] is not None:
         if q["type"] not in ("code", "math"):
             raise ActionError("Line edits work on code and math answers. For prose, say replace, then the words.", 422)
         lines = old.split("\n") if old else []
@@ -307,11 +378,14 @@ def _edit(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -
     else:
         if not args["find"]:
             raise ActionError("Say which words to replace.", 422)
-        code = q["type"] == "code"
+        code, prose = q["type"] == "code", q["type"] in ("essay", "data")
         find = fragment(args["find"]) if code else args["find"]
-        repl = (fragment(args["replacement"]) if code else
-                essay_text(args["replacement"]) if q["type"] == "essay" else args["replacement"]) if args["replacement"] else ""
-        rx = re.compile((r"(?<!\w)" if find[:1].isalnum() else "") + re.escape(find) + (r"(?!\w)" if find[-1:].isalnum() else ""), re.I)
+        repl = fragment(args["replacement"]) if code and args["replacement"] else args["replacement"]
+        if prose:
+            repl, spelled = compose(repl, language_paper(s))
+        # In prose there can be punctuation between the words that nobody would say here.
+        find_rx = r"[^\w'’]+".join(map(re.escape, find.split())) if prose else re.escape(find)
+        rx = re.compile((r"(?<!\w)" if find[:1].isalnum() else "") + find_rx + (r"(?!\w)" if find[-1:].isalnum() else ""), re.I)
         hits = rx.findall(old)
         if not hits:
             raise ActionError(f"I could not find '{args['find']}' in your answer. Nothing was changed.", 422)
@@ -319,12 +393,15 @@ def _edit(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -
             raise ActionError(f"'{args['find']}' appears {len(hits)} times. Say more of the words so I can find the right one.", 422)
         new = rx.sub(lambda _: repl, old)
         new = re.sub(r"  +(?=\S)", " ", new) if not code else new
-        speech = f"Replaced '{args['find']}' with '{args['replacement']}'." if repl else f"Deleted '{args['find']}'."
-    integrity(old, new, transcript)
+        new = re.sub(r" +(?=[.,?!;:](?!\d))", "", new) if prose else new
+        shown = spoken(repl) if language_paper(s) else repl if prose else args["replacement"]
+        speech = f"Replaced '{args['find']}' with '{shown}'." if repl else f"Deleted '{args['find']}'."
+        speech = " ".join([speech, *(f"{w}: {spell_out(w)}" for w in spelled)])
+    integrity(old, new, transcript, *spelled)
     a.content = new
     seq = _log(db, s, "ANSWER_EDIT", {"mode": "COMMAND", "router": route.router, "tool": route.tool, "args": args,
                                       "question_id": q["id"], "transcript": transcript, "diff": diff(old, new),
-                                      "integrity": "VERIFIED", "answer_sha256": sha(new)})
+                                      "integrity": "VERIFIED", "answer_sha256": sha(new)} | ({"spelled": spelled} if spelled else {}))
     return _result(speech, route, q, a, seq)
 
 
@@ -334,7 +411,7 @@ def _scratchpad(db: Session, s: ExamSession, q: dict, route: Route, transcript: 
     if action == "add":
         if not route.args["text"]:
             raise ActionError("Say what to add to the scratchpad.", 422)
-        a.scratchpad = join_prose(a.scratchpad, essay_text(route.args["text"]))
+        a.scratchpad = join_prose(a.scratchpad, compose(route.args["text"], language_paper(s))[0])
         payload["scratchpad_text"] = route.args["text"]  # private: redacted on the invigilator view
         speech = "Added to scratchpad."
     elif action == "read":
@@ -360,6 +437,10 @@ def _read_back(db: Session, s: ExamSession, q: dict, route: Route) -> dict:
         missing = [str(x["number"]) for x in questions(s) if not answer(db, s.id, x["id"]).content.strip()]
         speech = (f"Not yet attempted: question{'s' if len(missing) > 1 else ''} {' and '.join(missing)}."
                   if missing else "All questions have an answer.")
+    elif q["type"] == "mcq":
+        letter = answer(db, s.id, q["id"]).content
+        speech = (f"Your answer to question {q['number']} is option {letter}: {_option(q, letter)}." if letter
+                  else f"You have not chosen an option for question {q['number']}.")
     else:
         parts = spoken_answer(q, answer(db, s.id, q["id"]).content)
         if not parts:
@@ -371,6 +452,8 @@ def _read_back(db: Session, s: ExamSession, q: dict, route: Route) -> dict:
             speech = sentences[-1]
         else:
             speech = parts[-1]
+        if parts and language_paper(s):
+            speech = spoken(speech)
     seq = _log(db, s, "READ_BACK", {"router": route.router, "tool": route.tool, "target": target, "question_id": q["id"]})
     return _result(speech, route, q, answer(db, s.id, q["id"]), seq)
 
@@ -384,6 +467,10 @@ def keyboard_save(db: Session, s: ExamSession, qid: str, content: str) -> dict:
     a = answer(db, s.id, qid)
     if content == a.content:
         return _result("", None, q, a, None)
+    if q["type"] == "mcq":  # clicked, or chosen with the keyboard
+        if content not in ("", *LETTERS[:len(q["options"])]):
+            raise ActionError("Choose one of the options.", 422)
+        return _choose(db, s, q, content, {"mode": "KEYBOARD"})
     old, a.content = a.content, content
     seq = _log(db, s, "KEYBOARD_EDIT", {"mode": "KEYBOARD", "question_id": qid, "diff": diff(old, content),
                                         "answer_sha256": sha(content)})

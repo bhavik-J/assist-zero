@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .api import session_or_404
+from .api import exam_or_404, session_or_404
 from .config import settings
 from .auth import require_student
 from .db import get_db
@@ -40,7 +40,8 @@ def approved_terms(s) -> list[str]:
 @api.get("/sessions/{sid}/speech/config", dependencies=[STUDENT])
 def speech_config(sid: str, db: Session = Depends(get_db)):
     s = session_or_404(db, sid)
-    return {"wispr": "CONFIGURED" if settings.wispr_api_key else "NOT_CONFIGURED",
+    wispr = settings.wispr_api_key and not exam_or_404(s.exam_id)["language_paper"]
+    return {"wispr": "CONFIGURED" if wispr else "NOT_CONFIGURED",
             "terms": approved_terms(s), "web_speech_lang": "en-IN", "disclosure": DISCLOSURE}
 
 
@@ -48,6 +49,8 @@ def speech_config(sid: str, db: Session = Depends(get_db)):
 def mint_token(sid: str, db: Session = Depends(get_db)):
     s = session_or_404(db, sid)
     _check(s)
+    if exam_or_404(s.exam_id)["language_paper"]:
+        raise HTTPException(409, "Wispr Flow is off in language papers: it rewrites what was said.")
     if mint_limit.locked_for(sid):
         raise HTTPException(429, "Too many voice connection requests. Please wait a moment.")
     if not settings.wispr_api_key:

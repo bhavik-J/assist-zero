@@ -9,10 +9,6 @@ from .grammar_code import NUMBERS
 MAX_TRANSCRIPT = 2000
 # \w alone splits Hindi/Kannada words at vowel signs; ZWNJ/ZWJ also sit inside Indic words.
 WORD = re.compile(rf"[{WORD_CHARS}\u200c\u200d]+")
-ESSAY_PUNCT = [("new paragraph", "\n\n"), ("new line", "\n"), ("full stop", "."), ("comma", ","),
-               ("question mark", "?"), ("exclamation mark", "!"), ("semicolon", ";"), ("colon", ":")]
-_ESSAY_RE = re.compile(r"\s*\b(" + "|".join(p for p, _ in ESSAY_PUNCT) + r")\b", re.I)
-_ESSAY_MAP = dict(ESSAY_PUNCT)
 
 
 class IntegrityViolation(ValueError):
@@ -26,19 +22,6 @@ def normalise(transcript: str) -> str:
     if len(t) > MAX_TRANSCRIPT:
         raise IntegrityViolation(f"That was too long to record at once (over {MAX_TRANSCRIPT} characters). Please dictate in shorter parts.")
     return t
-
-
-def essay_text(transcript: str) -> str:
-    """Spoken punctuation commands become punctuation; every other word is kept exactly."""
-    out = _ESSAY_RE.sub(lambda m: _ESSAY_MAP[m.group(1).lower()], transcript)
-    out = re.sub(r"[ \t]*\n[ \t]*", "\n", out)
-    return out.strip(" ")
-
-
-def join_prose(existing: str, addition: str) -> str:
-    if not existing or existing.endswith("\n") or addition[:1] in ".,?!;:\n":
-        return existing + addition
-    return existing + " " + addition
 
 
 def words(text: str) -> list[str]:

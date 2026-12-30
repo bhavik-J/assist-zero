@@ -85,7 +85,7 @@ class DictTerm(BaseModel):
 
 class FreezeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    terms: list[DictTerm] = Field(min_length=1, max_length=500)
+    terms: list[DictTerm] = Field(max_length=500)  # none for papers without a word list
     invigilator_passcode: str = Field(min_length=1, max_length=128)
 
 

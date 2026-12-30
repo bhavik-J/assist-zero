@@ -1,0 +1,173 @@
+"""Spoken prose to text. Marks are commands ("comma", "next paragraph") and never end up as words. In language papers
+(`strict`) nothing is added that the candidate did not say, and a word can be spelled letter by letter."""
+
+import re
+
+from .integrity import IntegrityViolation
+
+# \0: no space here. \1: the next word starts a sentence.
+MARKS = [
+    (r"(?:next|new) paragraph", "\0\n\n\0\1"),
+    (r"(?:next|new) line", "\0\n\0\1"),
+    (r"full[\s-]*stop", "\0.\1 "),
+    (r"question mark", "\0?\1 "),
+    (r"exclamation (?:mark|point)", "\0!\1 "),
+    (r"semi[\s-]*colon", "\0; "),
+    (r"colon", "\0: "),
+    (r"comma", "\0, "),
+    (r"open brackets?", " (\0"),
+    (r"close brackets?", "\0) "),
+    (r"open (?:inverted comm(?:as?|erce)|quotes?|quotation marks?)", " “\0"),  # "commerce": how it is often misheard
+    (r"close (?:inverted comm(?:as?|erce)|quotes?|quotation marks?)", "\0” "),
+    (r"hyphen", "\0-\0"),
+    (r"dash", " – "),
+    (r"apostrophe(?= (?:s|t|re|ve|ll|d|m)\b)", "\0'\0"),
+    (r"apostrophe", "\0' "),
+]
+_GAP = r"[\s,.;:?!…-]+"  # recognition may punctuate inside a phrase: "question? Mark"
+_PHRASES = "|".join(f"(?P<m{i}>{p.replace(' ', _GAP)})" for i, (p, _) in enumerate(MARKS))
+# Nobody commands "the colon" or "a new line", so there the words are meant. "a full stop" stays a command: recognition
+# splits names ("Priya" -> "Pri a"). "word comma" writes the word.
+_ARTICLE = r"\b(?:[Tt]he|[Tt]his|[Ee]ach|[Ee]very)(?:\s+word)?\s+|\b[Aa]\s+(?=new\s)"
+_MARK = re.compile(rf"(?P<lead>[\s,.;:?!…]*)(?:(?P<article>{_ARTICLE})|\b(?P<word>[Ww]ord){_GAP})?"
+                   rf"(?P<phrase>(?i:\b(?:{_PHRASES})\b))(?P<trail>[,.;:?!…]*)")
+MARKS_ONLY = re.compile(rf"(?i:(?:(?:{re.sub(r'[?]P<m[0-9]+>', '?:', _PHRASES)})(?:{_GAP}|$))+)")
+_CAPITAL = re.compile(r"(?i)\bcapital (?:letter (?=\w)|(\w) (?=\1))")
+
+
+def _write(m: re.Match) -> str:
+    if m["article"]:
+        return m[0]
+    if m["word"]:
+        return m["lead"] + m["phrase"] + m["trail"]
+    return next(mark for i, (_, mark) in enumerate(MARKS) if m[f"m{i}"])
+
+
+def _strict_case(m: re.Match) -> str:
+    asked, word = m[1], m[2]
+    if sum(c.isupper() for c in word) < 2:  # "NCC" and "I" are only ever written this way; every other capital is the software's
+        word = re.sub(r"^i(?=$|['’])", "I", word.lower())
+    return word[0].upper() + word[1:] if asked else word
+
+
+def essay_text(transcript: str, strict: bool = False) -> str:
+    t = _MARK.sub(_write, transcript)
+    if strict:
+        t = re.sub(r"(\x02?)\b(\w[\w'’]*)", _strict_case, _CAPITAL.sub("\2", t))
+    else:
+        t = re.sub(r"\x01([ \t\0\n]*)(\w)", lambda m: m[1] + m[2].upper(), t)
+    t = re.sub(r"[ \t]*\0[ \t]*", "", re.sub(r"[\x01\x02]", "", t))
+    return re.sub(r" {2,}", " ", t).strip(" ")
+
+
+def join_prose(existing: str, addition: str) -> str:
+    if not existing or existing.endswith(("\n", "(", "“", "-")) or addition[:1] in ".,?!;:)”-\n":
+        return existing + addition
+    return existing + " " + addition
+
+
+# ---------------------------------------------------------------- "spell N E C E S S A R Y", "spell N for nest, E for egg"
+_SPELL = re.compile(r"(?i)(?<!the )(?<!\ba )(?<!word )\bspell\b[\s,.:;]*")
+# How the names of letters come back from speech recognition.
+_SOUNDS = dict(pair.split(":") for pair in "be:b bee:b see:c sea:c dee:d the:d ee:e eff:f gee:g jay:j kay:k okay:k el:l ell:l em:m en:n "
+               "and:n oh:o pea:p pee:p queue:q cue:q are:r ess:s as:s tea:t tee:t you:u vee:v ex:x why:y zed:z zee:z eye:i aye:i".split())
+_NATO = set("alpha alfa bravo charlie delta echo foxtrot golf hotel india juliet juliett kilo lima mike november oscar papa quebec "
+            "romeo sierra tango uniform victor whiskey whisky xray yankee zulu".split())
+# "C for cat": these words are recognised far better than single letters, even where the "for" is garbled ("off a rabbit").
+_SAMPLES = set("apple ant aeroplane ball bat boy bowl bombay bus bag banana cat cart cow cup car dog doll donkey delhi duck drum egg "
+               "elephant engine ear fish fan frog flag father goat girl grapes gun hat hen house horse ink india igloo ice jug joker "
+               "jam jar kite king key kangaroo lion lemon leaf lamp london monkey mango man moon mother nest nancy nose net orange "
+               "owl ox onion parrot pen pot pencil queen rabbit rat rose ring sun sugar ship snake star tiger table tree umbrella "
+               "uncle van violin vase watch window water xray xylophone xmas yellow yak yacht zebra zoo zip".split())
+_FOR = re.compile(r"(?:for|four|4|\w4)$", re.I)
+UNCLEAR = ("I could not make out the letters, so nothing was written. Please say a word for each letter, like C for cat, "
+           "A for apple, T for tiger.")
+
+
+def _letter(token: str) -> str | None:
+    if token.isalpha() and (len(token) == 1 or token.isupper()):  # recognition joins letters: "REC E I V E"
+        return token.lower()
+    return _SOUNDS.get(token.lower())
+
+
+def _samples(tokens: list[str]) -> str | None:
+    """The letters of "C for cat, A for apple", if that is how the word was spelled."""
+    def is_sample(i: int) -> bool:
+        if not 0 <= i < len(tokens) or tokens[i].isupper():
+            return False
+        w = tokens[i].lower()
+        return w in _SAMPLES or w.removesuffix("s") in _SAMPLES or (
+            i > 1 and bool(_FOR.match(tokens[i - 1])) and _letter(tokens[i - 2]) == w[0])
+
+    found = [i for i in range(len(tokens)) if is_sample(i)]
+    # A letter without a word of its own, as in "S, E, P for pen".
+    alone = [i for i, t in enumerate(tokens) if len(t) == 1 and t.isalpha() and not is_sample(i + 1)
+             and not (i + 1 < len(tokens) and _FOR.match(tokens[i + 1]))]
+    one_word = len(found) == 1 and not any(_FOR.match(t) for t in tokens)  # "spell a cat" and
+    if not found or one_word or len(tokens) > 3 * len(found) + 1 + len(alone):  # "spell the name of the king" are sentences
+        return None
+    return "".join(tokens[i][0].lower() for i in sorted(found + alone))
+
+
+def _letters(said: str) -> str | None:
+    """The word that was spelled, or None if any of it is not a letter."""
+    tokens = re.findall(r"[\w'’]+", said.replace("x-ray", "xray").replace("X-ray", "xray"))
+    if word := _samples(tokens):
+        return word
+    word, capital, twice = "", False, False
+    for t in tokens:
+        low = t.lower()
+        if low in ("capital", "double"):
+            capital, twice = capital or low == "capital", twice or low == "double"
+            continue
+        new = {"apostrophe": "'", "hyphen": "-"}.get(low) or _letter(t) or (low[0] if low in _NATO else None)
+        if new is None:
+            return None
+        if twice:
+            new = "w" if new == "u" else new[0] + new
+        word += new[0].upper() + new[1:] if capital else new
+        capital = twice = False
+    return word or None
+
+
+def compose(transcript: str, strict: bool = False) -> tuple[str, list[str]]:
+    """-> (the text to write, the words the candidate spelled letter by letter)."""
+    m = _SPELL.search(transcript)
+    if not m:
+        return essay_text(transcript, strict), []
+    head, rest = transcript[:m.start()], transcript[m.end():]
+    end = next((x for x in _MARK.finditer(rest) if not re.search(r"(?i)hyphen|apostrophe", x["phrase"])), None)
+    said, tail = (rest[:end.start()], rest[end.start():]) if end else (rest, "")
+    word = _letters(said)
+    if word is None:
+        tokens = said.split()
+        single = [t for t in re.findall(r"\w+", said) if len(t) == 1 or t.isupper()]
+        if not head.strip() and tokens and (len(tokens) == 1 or 3 * len(single) >= len(tokens)):  # letters were meant
+            raise IntegrityViolation(UNCLEAR)
+        return essay_text(transcript, strict), []
+    after, more = compose(tail, strict)
+    return join_prose(join_prose(essay_text(head, strict), word), after), [word, *more]
+
+
+# ---------------------------------------------------------------- reading aloud exactly what is written
+_NAMES = {".": "full stop", ",": "comma", "?": "question mark", "!": "exclamation mark", ";": "semicolon", ":": "colon",
+          "(": "open bracket", ")": "close bracket", "“": "open quotes", "”": "close quotes", '"': "quotes", "-": "hyphen", "–": "dash"}
+
+
+_ALOUD = re.compile(r"(?P<lines>\n+)|(?P<words>(?i:\b(?:full stop|(?:semi)?colon|comma|question mark|exclamation mark|hyphen|dash|"
+                    r"(?:next|new) (?:line|paragraph)|(?:open|close) (?:brackets?|quotes?))\b))|(?P<capital>\b(?!I\b)[A-Z](?=[a-z]|\b))|(?<!\d)[.,:-]|[.,:-](?!\d)|[?!;()“”\"–]")
+
+
+def spoken(text: str) -> str:
+    def name(m: re.Match) -> str:
+        if m["words"]:
+            return f", the word {m[0]}, "
+        if m["capital"]:
+            return f"capital {m[0]}"
+        return f", {('new paragraph' if len(m[0]) > 1 else 'new line') if m['lines'] else _NAMES[m[0]]}, "
+
+    return re.sub(r"(?:\s*,\s+)+", ", ", _ALOUD.sub(name, text)).strip(", ")
+
+
+def spell_out(word: str) -> str:
+    return ", ".join({"'": "apostrophe", "-": "hyphen"}.get(c) or (f"capital {c}" if c.isupper() else c.upper()) for c in word)

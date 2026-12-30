@@ -13,6 +13,9 @@ RULES: list[tuple[str, str]] = [
     ("answer_request", r"\banswers?\s+(to|for|of)\s+(question|q)\b"),
     ("answer_request", r"\bwhat should i (write|say|put|answer)\b"),
     ("answer_request", r"\b(is|was|are)\s+(this|that|it|my\s+\w+)\s+(right|correct|wrong|ok|okay|good)\b"),
+    ("answer_request", r"^(?=.*\b(?:options?|choices?|which|[b-f])\b|is a )(?:which|what|what's|whats|is|are|was|tell me|show me)\b"
+                       r".*\b(?:right|correct|wrong|true|best)\b"),
+    ("hint_request", r"^(?:please )?eliminate\b|\b(?:fifty fifty|50 50)\b"),
     ("answer_request", r"\b(check|verify|grade|evaluate)\s+my\s+(answer|work|code|solution|equation)\b"),
     ("hint_request", r"\b(hints?|clues?|tips?)\b"),
     ("formula_request", r"\bformulas?\b|\bformulae\b"),

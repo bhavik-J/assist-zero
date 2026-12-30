@@ -10,7 +10,7 @@ import html
 import re
 import threading
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
 from playwright.sync_api import Error as PlaywrightError
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from . import executor, ledger
 from .config import BACKEND_DIR, settings
 from .grammar_math import compile_math
+from .integrity import WORD
 from .models import Document, ExamSession
 
 ASSETS = BACKEND_DIR / "pdf_assets"
@@ -53,6 +54,7 @@ pre { font-family: NotoMono, NotoDeva, monospace; font-size: 9pt; background: #f
 .ln { color: #64748b; display: inline-block; width: 2.2em; } .kw { font-weight: 700; color: #065f46; } .str { color: #78350f; }
 .hash { font-family: NotoMono, monospace; font-size: 8.5pt; word-break: break-all; }
 .badge { display: inline-block; border: 1pt solid #065f46; color: #065f46; padding: 0 5pt; font-weight: 700; font-size: 9pt; }
+.options { margin: 4pt 0; padding-left: 20pt; } .chosen { background: #d1fae5; }
 .badge.bad { border-color: #991b1b; color: #991b1b; } .muted { color: #475569; } ol li { margin-bottom: 3pt; }
 """
 
@@ -88,19 +90,51 @@ def _when(dt: datetime | None) -> str:
 
 
 def _common(s: ExamSession) -> list[tuple[str, object]]:
-    return [("Candidate", s.candidate_name),
+    paper = executor.exam_or_404(s.exam_id)
+    kind = ("Multiple choice" if paper["kind"] == "mcq" else
+            "Language paper: spell check, auto-correct, suggestions, word hints and AI commands were off" if paper["language_paper"]
+            else "Normal subject: spelling and punctuation are not marked, so the software may help with them")
+    return [("Candidate", s.candidate_name), ("Paper type", kind),
             ("UDID", f"{s.udid} (simulated profile)" if s.udid and s.udid_simulated else s.udid or "—"),
             ("Examination", f"{s.exam_id} · {s.subject}"), ("Session ID", s.id),
             ("Time allowed", f"{s.total_minutes} min ({s.duration_minutes} + {s.total_minutes - s.duration_minutes} compensatory)"),
             ("Started", _when(s.started_at)), ("Submitted", _when(s.submitted_at))]
 
 
+def _own_words(db: Session, s: ExamSession) -> dict[str, set[str]]:
+    """By question: the words whose spelling is the candidate's own, spelled letter by letter or typed."""
+    own: dict[str, set[str]] = defaultdict(set)
+    find = lambda lines: {w for x in lines for w in WORD.findall(x.casefold())}  # noqa: E731
+    for entry in ledger.entries(db, s.id):
+        p = ledger.decrypt_payload(entry)
+        own[p.get("question_id")] |= find(p.get("spelled", []))
+        if entry.event_type == "KEYBOARD_EDIT":
+            lines = p["diff"].split("\n")[2:]  # after the two header lines
+            own[p["question_id"]] |= find(x[1:] for x in lines if x[:1] == "+") - find(x[1:] for x in lines if x[:1] == "-")
+    return own
+
+
+def _underlined(text: str, own: set[str]) -> str:
+    out, at = "", 0
+    for m in WORD.finditer(text):
+        word = e(m.group())
+        out += e(text[at:m.start()]) + (f"<u>{word}</u>" if m.group().casefold() in own else word)
+        at = m.end()
+    return out + e(text[at:])
+
+
 def answer_script_html(db: Session, s: ExamSession) -> str:
+    own = _own_words(db, s) if executor.language_paper(s) else None
     out = [f"<h1>{e(KINDS['answer-script'])}</h1>",
            f'<p class="sub">{e(executor.exam_or_404(s.exam_id)["title"])}</p>', meta_table(_common(s))]
+    if own is not None:
+        out.append('<p class="muted"><u>Underlined words</u> were spelled by the candidate, letter by letter or on the keyboard. '
+                   "All other words were spoken. Their spelling comes from the speech software, which can also change a word's ending "
+                   '("has" to "have"), so they show nothing about the candidate\'s spelling. Punctuation and capital letters are the '
+                   'candidate\'s own, except in "I" and in abbreviations.</p>')
     for q in executor.questions(s):
         a = executor.answer(db, s.id, q["id"])
-        out.append(f'<div class="q"><h2>Question {q["number"]} · {e(executor.TYPE_LABEL[q["type"]])} · {q["marks"]} marks'
+        out.append(f'<div class="q"><h2>Question {q["number"]} · {e(executor.TYPE_LABEL[q["type"]].capitalize())} · {executor.marks(q)}'
                    f'{" · marked for review" if a.marked_for_review else ""}</h2><p class="prompt">{e(q["prompt"])}</p>')
         if not a.content.strip():
             out.append('<p class="muted">Not attempted.</p></div>')
@@ -114,8 +148,12 @@ def answer_script_html(db: Session, s: ExamSession) -> str:
             out.append('<div class="answer" style="white-space:normal">' + "".join(lines) + "</div>")
         elif q["type"] == "code":
             out.append(code_html(a.content))
+        elif q["type"] == "mcq":
+            out.append('<ol type="A" class="options">' + "".join(
+                f'<li class="chosen">{e(text)} <b>chosen</b></li>' if letter == a.content else f"<li>{e(text)}</li>"
+                for letter, text in zip(executor.LETTERS, q["options"])) + "</ol>")
         else:
-            out.append(f'<div class="answer">{e(a.content)}</div>')
+            out.append(f'<div class="answer">{e(a.content) if own is None else _underlined(a.content, own[q["id"]])}</div>')
         out.append("</div>")
     out.append("<h2>Integrity</h2>" + meta_table([
         ("Final root hash (SHA-256)", s.final_root_hash), ("Ed25519 signature", s.final_signature),

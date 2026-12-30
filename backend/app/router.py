@@ -58,16 +58,48 @@ def _num(s: str) -> int | None:
     return int(s) if s.isdigit() else NUM_WORDS.get(s)
 
 
+def _plain(transcript: str) -> str:
+    return " ".join(re.sub(r"[^\w\s']", " ", transcript.lower()).split())
+
+
+# ---------------------------------------------------------------- multiple choice: whole phrases only, and never Claude
+_NTH = {w: "ABCDEF"[i] for i, ws in enumerate(("1 one first", "2 two second", "3 three third", "4 four fourth", "5 five fifth",
+                                               "6 six sixth")) for w in ws.split()}
+_NAMED = {w: ws[0].upper() for ws in ("a ay eh", "b be bee", "c see sea", "d dee", "e ee", "f eff") for w in ws.split()} | _NTH
+_VERB = r"(?:(?:i )?(?:choose|select|pick|mark|tick)|(?:my |the )?answer(?: is)?|change(?: it| my answer)? to|it is|it's) "
+_WHICH = rf"(?:option|choice)(?: number)? (?P<named>{'|'.join(_NAMED)})"
+_CHOOSE = re.compile(rf"(?:{_VERB})?(?:the )?(?:{_WHICH}(?: for (?P<sample>\w+))?|(?P<nth>{'|'.join(_NTH)}) option)|(?:{_VERB})?(?P<letter>[a-f])")
+_CLEAR = re.compile(r"(?:clear|remove|delete|erase|cancel)(?: my| the| this)?(?: answer| choice| option| selection)?|(?:un|de)select(?: it| that)?")
+_READ = re.compile(rf"(?:read|repeat|say)(?: me)?(?: all)?(?: the)? options?(?: again)?|(?:read|repeat|say|what is|what's) {_WHICH}(?: again)?")
+
+
+def option(transcript: str) -> str | None:
+    """The letter that was chosen, "" to clear the answer, None if this is no choice."""
+    t = _plain(transcript)
+    if _CLEAR.fullmatch(t):
+        return ""
+    if not (m := _CHOOSE.fullmatch(t)):
+        return None
+    if m["sample"] and m["sample"][0] in "abcdef":  # "option B for ball": the word is heard better than the letter
+        return m["sample"][0].upper()
+    return _NAMED.get(m["named"]) or _NTH.get(m["nth"]) or m["letter"].upper()
+
+
+def options_to_read(transcript: str) -> str | None:
+    """"all", one letter, or None."""
+    m = _READ.fullmatch(_plain(transcript))
+    return m and (_NAMED.get(m["named"]) or "all")
+
+
 def offline(transcript: str, question_count: int) -> tuple[str, dict] | None:
     """Deterministic command grammar. Returns (tool, args) or None."""
-    t = re.sub(r"[^\w\s']", " ", transcript.lower())
-    t = " ".join(t.split())
+    t = _plain(transcript)
     rules: list[tuple[str, callable]] = [
         (rf"^(?:go to |open |jump to |move to |question number )?(?:question |q )?{N}(?: question)?$",
          lambda m: ("navigate_exam", {"action": "goto", "question_number": _num(m.group(1))})),
         (r"^(?:go to |open |jump to |move to )?(?:the )?(?:last|final)(?: question)?$",
          lambda m: ("navigate_exam", {"action": "goto", "question_number": question_count})),
-        (r"^(?:go to )?(?:the )?(?:next|next question)$",
+        (r"^(?:go to )?(?:the )?(?:next|next question)$|^skip(?: this| the)?(?: question)?$",
          lambda m: ("navigate_exam", {"action": "next", "question_number": None})),
         (r"^(?:go )?(?:back|previous|previous question)$",
          lambda m: ("navigate_exam", {"action": "previous", "question_number": None})),
@@ -81,6 +113,8 @@ def offline(transcript: str, question_count: int) -> tuple[str, dict] | None:
          lambda m: ("read_back", {"target": "last_sentence"})),
         (r"^read(?: back)?(?: my| the)? answer$|^read back$",
          lambda m: ("read_back", {"target": "answer"})),
+        (r"^(?:delete|remove|erase)(?: my| the)? last (word|sentence|line|paragraph)$",
+         lambda m: ("edit_answer", {"find": None, "line": None, "replacement": "", "last": m.group(1)})),
         (rf"^(?:delete|remove|erase) line {N}$",
          lambda m: ("edit_answer", {"find": None, "line": _num(m.group(1)), "replacement": ""})),
         (rf"^(?:replace|change|rewrite) line {N} (?:with|to) (.+)$",

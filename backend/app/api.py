@@ -22,8 +22,11 @@ STUDENT = Depends(require_student)
 
 @cache
 def exams() -> dict[str, dict]:
-    data = json.loads((DATA_DIR / "gate_cs_sample.json").read_text(encoding="utf-8"))
-    return {data["exam_id"]: data}
+    """`kind`: "written" or "mcq". `language_paper`: spelling and punctuation are marked, so the software gives no help."""
+    defaults = {"kind": "written", "language_paper": False, "syllabus_terms": []}
+    papers = [defaults | json.loads((DATA_DIR / f"{name}.json").read_text(encoding="utf-8"))
+              for name in ("gate_cs_sample", "english_sample", "gate_cs_mcq_sample")]
+    return {p["exam_id"]: p for p in papers}
 
 
 def exam_or_404(exam_id: str) -> dict:
@@ -46,7 +49,7 @@ def health():
 
 @router.get("/exams")
 def list_exams():
-    return [{k: e[k] for k in ("exam_id", "title", "subject", "duration_minutes")} | {"question_count": len(e["questions"])}
+    return [{k: e[k] for k in ("exam_id", "title", "kind", "language_paper", "subject", "duration_minutes")} | {"question_count": len(e["questions"])}
             for e in exams().values()]
 
 
@@ -121,6 +124,8 @@ def mcp_import(sid: str, body: MCPImportRequest, request: Request, db: Session =
     s = session_or_404(db, sid)
     if s.status != "setup":
         raise HTTPException(409, "The dictionary is frozen. Wispr Flow MCP is available before the exam only.")
+    if not exam_or_404(s.exam_id)["syllabus_terms"]:
+        raise HTTPException(409, "This paper uses no word list.")
     c = wispr_mcp.client()
     if c is None:
         raise HTTPException(409, "Wispr Flow MCP OAuth is not connected. Use the pre-loaded syllabus list.")
@@ -137,6 +142,9 @@ def freeze_dictionary(sid: str, body: FreezeRequest, request: Request, db: Sessi
     s = session_or_404(db, sid)
     if s.status != "setup":
         raise HTTPException(409, "The dictionary is already frozen for this session.")
+    paper = exam_or_404(s.exam_id)
+    if bool(body.terms) != bool(paper["syllabus_terms"]):  # in a language paper the list would help with the spelling
+        raise HTTPException(422, "Approve at least one term." if paper["syllabus_terms"] else "This paper uses no word list.")
     require_approval(request, body.invigilator_passcode)
 
     terms, seen, rejected = [], set(), []
@@ -153,7 +161,7 @@ def freeze_dictionary(sid: str, body: FreezeRequest, request: Request, db: Sessi
     s.dictionary, s.dictionary_hash, s.status = terms, digest, "frozen"
     s.dictionary_frozen_at = datetime.now(UTC)
     ledger.append(db, sid, "DICTIONARY_FROZEN", {
-        "exam_id": s.exam_id, "dictionary_hash": digest, "term_count": len(terms),
+        "exam_id": s.exam_id, "kind": paper["kind"], "language_paper": paper["language_paper"], "dictionary_hash": digest, "term_count": len(terms),
         "sources": dict(Counter(t["source"] for t in terms)), "terms": terms, "approved_by": "invigilator",
         # Entered on the candidate's own screen, so the approval covers it too.
         "duration_minutes": s.duration_minutes, "compensatory_minutes_per_hour": s.compensatory_minutes_per_hour,

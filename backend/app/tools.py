@@ -23,6 +23,7 @@ class EditAnswer(BaseModel):
     find: str | None = Field(description="Phrase to replace, copied exactly from the transcript. Null for line edits.")
     line: int | None = Field(description="Line number for line edits (code/math answers). Null for phrase edits.")
     replacement: str = Field(description="New words copied exactly from the transcript; empty string to delete.")
+    last: Literal["word", "sentence", "line", "paragraph"] | None = Field(None, description="Only to delete the last word, sentence, line or paragraph.")
 
 
 class ScratchpadOp(BaseModel):

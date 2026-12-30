@@ -73,7 +73,7 @@ def exam_paper(sid: str, db: Session = Depends(get_db)):
     if s.status == "setup":
         raise HTTPException(409, "The exam paper is released after the dictionary is frozen.")
     e = exam_or_404(s.exam_id)
-    return {k: e[k] for k in ("exam_id", "title", "subject", "questions")} | {
+    return {k: e[k] for k in ("exam_id", "title", "kind", "language_paper", "subject", "questions")} | {
         "candidate_name": s.candidate_name, "settings": s.settings,
         "total_minutes": s.total_minutes}
 
