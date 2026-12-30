@@ -14,7 +14,7 @@ from . import ledger, policy, router
 from .api import exam_or_404
 from .grammar_code import append_code, compile_line, fragment, spoken_code, spoken_line
 from .grammar_math import compile_math
-from .grammar_prose import MARKS_ONLY, compose, join_prose, spell_out, spoken
+from .grammar_prose import MARKS_ONLY, compose, essay_text, join_prose, spell_out, spoken
 from .integrity import check as integrity
 from .integrity import WORD, find_verbatim, normalise
 from .models import Answer, ExamSession
@@ -382,7 +382,7 @@ def _edit(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -
         find = fragment(args["find"]) if code else args["find"]
         repl = fragment(args["replacement"]) if code and args["replacement"] else args["replacement"]
         if prose:
-            repl, spelled = compose(repl, language_paper(s))
+            find, (repl, spelled) = essay_text(find), compose(repl, language_paper(s))  # "tired full stop" is "tired." here too
         # In prose there can be punctuation between the words that nobody would say here.
         find_rx = r"[^\w'’]+".join(map(re.escape, find.split())) if prose else re.escape(find)
         rx = re.compile((r"(?<!\w)" if find[:1].isalnum() else "") + find_rx + (r"(?!\w)" if find[-1:].isalnum() else ""), re.I)

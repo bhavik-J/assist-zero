@@ -14,7 +14,7 @@ export function WhatToSay({ type, languagePaper }: { type: QuestionType; languag
       ['While you dictate, these are written as marks, never as words', MARKS],
       ['To write one of these as a word, say “word” before it', ['word comma']],
       ...(languagePaper ? [['For a capital letter, say it before the word', ['capital letter Delhi']] satisfies [string, string[]]] : []),
-      ['To spell a word yourself, let go of the button after the last letter', ['spell C for cat, A for apple, T for tiger']],
+      ['To spell a word yourself, start a new recording with “spell” and let go after the last letter', ['spell H for hat, O for orange, M for mango, E for egg']],
     ] satisfies [string, string[]][] : []),
     ['With the command button', COMMANDS],
   ]

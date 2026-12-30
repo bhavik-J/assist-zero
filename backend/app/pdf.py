@@ -44,6 +44,7 @@ CSS = """
 * { box-sizing: border-box; }
 body { font-family: Noto, NotoDeva, NotoKnda, sans-serif; color: #0f172a; font-size: 10.5pt; line-height: 1.5; margin: 0; }
 h1 { font-size: 18pt; margin: 0 0 2pt; } h2 { font-size: 12.5pt; margin: 18pt 0 6pt; border-bottom: 1.5pt solid #0f172a; padding-bottom: 3pt; }
+h2, .prompt { break-after: avoid; }
 .sub { color: #334155; margin: 0 0 10pt; }
 table.meta { border-collapse: collapse; width: 100%; } .meta td { padding: 3pt 6pt; border: 0.75pt solid #94a3b8; vertical-align: top; }
 .meta td:first-child { width: 32%; color: #334155; }
@@ -125,6 +126,7 @@ def _underlined(text: str, own: set[str]) -> str:
 
 def answer_script_html(db: Session, s: ExamSession) -> str:
     own = _own_words(db, s) if executor.language_paper(s) else None
+    mcq = executor.exam_or_404(s.exam_id)["kind"] == "mcq"
     out = [f"<h1>{e(KINDS['answer-script'])}</h1>",
            f'<p class="sub">{e(executor.exam_or_404(s.exam_id)["title"])}</p>', meta_table(_common(s))]
     if own is not None:
@@ -158,7 +160,7 @@ def answer_script_html(db: Session, s: ExamSession) -> str:
     out.append("<h2>Integrity</h2>" + meta_table([
         ("Final root hash (SHA-256)", s.final_root_hash), ("Ed25519 signature", s.final_signature),
         ("Dictionary hash (entry #1)", s.dictionary_hash)], mono=True)
-        + '<p class="muted">Every word above was dictated or typed by the candidate. Assist Zero formats speech '
+        + f'<p class="muted">Every {"option was chosen" if mcq else "word above was dictated or typed"} by the candidate. Assist Zero formats speech '
           "deterministically and never generates answer content. Verify this script against the signed audit chain "
           "with the steps on the Audit Certificate.</p>")
     return "".join(out)

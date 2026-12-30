@@ -85,7 +85,8 @@ Must = read to explain the system; Should = read for depth; Skip = generated, co
 | `backend/app/router.py` | Claude intent router + offline parser | `claude`, `offline`, `validated`, `SYSTEM` | anthropic, tools | Must |
 | `backend/app/tools.py` | The six strict tool schemas | `TOOLS`, `claude_tools`, `validate` | Pydantic | Must |
 | `backend/app/policy.py` | Deterministic malpractice guard | `check`, `refusal` | — | Must |
-| `backend/app/integrity.py` | Word-level integrity, verbatim slices | `check`, `find_verbatim`, `essay_text` | grammar_code | Must |
+| `backend/app/integrity.py` | Word-level integrity, verbatim slices | `check`, `find_verbatim` | grammar_code | Must |
+| `backend/app/grammar_prose.py` | Spoken marks, capitals and spelled words; exact read-back for language papers | `compose`, `essay_text`, `spoken` | integrity | Must |
 | `backend/app/grammar_math.py` | Spoken math → AST → LaTeX + read-back | `tokenize`, `Parser`, `compile_math` | — | Must |
 | `backend/app/grammar_code.py` | Spoken Python → code text | `append_code`, `compile_line`, `spoken_code` | — | Must |
 | `backend/app/ledger.py` | Hash chain, signatures, verification | `append`, `verify`, `entry_hash`, `genesis_hash` | crypto | Must |
@@ -97,17 +98,20 @@ Must = read to explain the system; Should = read for depth; Skip = generated, co
 | `backend/app/pdf.py` | Answer Script + Audit Certificate PDFs | `answer_script_html`, `certificate_html`, `render`, `document` | Playwright, ledger | Must |
 | `backend/pdf_assets/` | Noto TTFs (OFL), vendored KaTeX (MIT) | — | — | Skip |
 | `backend/data/gate_cs_sample.json` | 4-question sample exam + syllabus terms | — | — | Should |
+| `backend/data/english_sample.json`, `gate_cs_mcq_sample.json` | Sample language paper (3 questions) and MCQ paper (10 questions, no answer key) | — | — | Should |
 | `backend/data/simulated_profiles.json` | Fictional UDID profiles | — | — | Skip |
 | `backend/migrations/` | Alembic schema history | 4 revisions | Alembic | Skip |
 | `backend/tests/mock_wispr.py` | **Mock** Wispr server for tests/demo rehearsal | token + WebSocket endpoints | FastAPI | Should |
 | `backend/tests/test_*.py` | 99 backend tests | — | pytest | Skip |
 | `verify_audit.py` | Standalone chain verifier (no app imports) | `verify`, `main` | cryptography | Must |
 | `frontend/src/App.tsx` | Routes, header, 3-step explainer | `App`, lazy routes | react-router | Should |
-| `frontend/src/pages/SetupPage.tsx` | Candidate, exam, accessibility setup | `SetupPage` | api, ShortcutField | Should |
+| `frontend/src/pages/HomePage.tsx` | Asks for the written or the MCQ version | `HomePage` | — | Skip |
+| `frontend/src/pages/SetupPage.tsx` | Candidate, exam, accessibility setup, one per version | `SetupPage` | api, ShortcutField | Should |
+| `frontend/src/components/exam/WhatToSay.tsx` | Lists the marks and commands that can be said | `WhatToSay` | — | Skip |
 | `frontend/src/pages/DictionaryPage.tsx` | Dictionary review/freeze, mic check | `Review`, `Frozen` | VoiceCheck | Should |
 | `frontend/src/pages/ExamPage.tsx` | Student console: modes, autosave, timer, alerts, submit | `ExamPage`, `begin`, `finish`, `send`, `save`, `load` | useVoice, tts | Must |
 | `frontend/src/pages/InvigilatorPage.tsx` | Dashboard: login, list, detail, live feed, verify | `SessionList`, `SessionView`, `EventRow` | api | Must |
-| `frontend/src/components/exam/Workspaces.tsx` | Editors, KaTeX, code view, SVG chart + table | `MathRender`, `CodeView`, `DataChart` | katex | Should |
+| `frontend/src/components/exam/Workspaces.tsx` | Editors, MCQ options, KaTeX, code view, SVG chart + table | `Editor`, `Choices`, `MathRender`, `CodeView`, `DataChart` | katex | Should |
 | `frontend/src/components/exam/Blindfold.tsx` | Privacy overlay + waveform | `Blindfold` | Web Audio | Should |
 | `frontend/src/components/DownloadPdf.tsx` | PDF download with loading/error states | `DownloadPdf` | fetch | Skip |
 | `frontend/src/voice/engine.ts` | Connection state machine, provider choice | `VoiceEngine.init/begin/end` | providers | Must |

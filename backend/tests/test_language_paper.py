@@ -49,7 +49,7 @@ def test_a_spelled_word_is_read_back_letter_by_letter_and_recorded(client, exam)
     assert r["answer"]["content"] == "it is seperate" and r["speech"] == "it is seperate. seperate: S, E, P, E, R, A, T, E"
     assert client.get(f"/api/sessions/{exam}/audit").json()[-1]["payload"]["spelled"] == ["seperate"]
     r = client.post(f"/api/sessions/{exam}/dictate", json={"question_id": "Q1", "transcript": "spell FRI event"})
-    assert r.status_code == 422 and "C for cat" in r.json()["detail"]
+    assert r.status_code == 422 and "H for hat" in r.json()["detail"]
     r = say(client, exam, "command", "Q1", "delete last word")
     assert r["answer"]["content"] == "it is" and r["speech"] == "Deleted: seperate."
     r = say(client, exam, "command", "Q1", "replace is with spell W A S")
@@ -112,6 +112,13 @@ def test_deleting_from_the_end(client, started, said, left):
     assert say(client, started, "command", "Q1", said)["answer"]["content"] == left
     client.put(f"/api/sessions/{started}/answers/Q1", json={"content": ""})
     say(client, started, "command", "Q1", "delete last word", status=422)
+
+
+def test_marks_can_be_named_in_an_edit(client, exam):
+    say(client, exam, "dictate", "Q1", "he was tired full stop but he walked")
+    assert say(client, exam, "command", "Q1", "replace tired full stop with tired comma")["answer"]["content"] == "he was tired, but he walked"
+    assert say(client, exam, "command", "Q1", "delete comma")["answer"]["content"] == "he was tired but he walked"
+    say(client, exam, "command", "Q1", "delete the comma", status=422)  # there is none any more
 
 
 def test_words_are_found_across_punctuation(client, started):

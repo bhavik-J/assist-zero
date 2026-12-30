@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from app.grammar_prose import compose, essay_text, join_prose, spell_out, spoken
@@ -57,6 +59,17 @@ def test_recordings_join_like_one_text(existing, addition, joined):
     assert join_prose(existing, addition) == joined
 
 
+def test_odd_input_is_quick():
+    start = time.perf_counter()
+    for text in ("," * 2000, "- " * 1000, "word " * 400, "next " * 400, "capital " * 250, "spell " * 330, "a for " * 330):
+        for strict in (False, True):
+            try:
+                compose(text, strict)
+            except IntegrityViolation:
+                pass
+    assert time.perf_counter() - start < 1
+
+
 # ---------------------------------------------------------------- language papers: nothing the candidate did not say
 @pytest.mark.parametrize("said,written", [
     ("capital letter the next morning capital letter ravi went to capital letter delhi full stop", "The next morning Ravi went to Delhi."),
@@ -77,7 +90,7 @@ def test_language_papers_have_only_the_capitals_that_were_said(said, written):
     ("spell s e p e r a t e full stop next line", "seperate.\n", "seperate"),  # the candidate's own mistake stays
     ("spell N for Nancy, E for elephant, D for tiger", "net", "net"),  # the word decides, letters are easily misheard
     ("spell C for Chennai", "c", "c"), ("spell s e p for pen a r a t for tiger e", "separate", "separate"),
-    ("spell INK", "ink", "ink"), ("spell the EFINIT ELY", "definitely", "definitely"),
+    ("spell INK", "ink", "ink"), ("spell STAR FISH", "starfish", "starfish"), ("spell the EFINIT ELY", "definitely", "definitely"),
     ("spell november echo charlie", "nec", "nec"), ("spell be oh why", "boy", "boy"),
     ("spell capital R A V I", "Ravi", "Ravi"), ("spell b a double l", "ball", "ball"),
     ("spell o apostrophe c l o c k", "o'clock", "o'clock"), ("spell w e l l hyphen k n o w n", "well-known", "well-known"),
@@ -97,22 +110,32 @@ def test_a_word_can_be_spelled_letter_by_letter(said, text, word):
     ("Spell beef of ball ee for egg a for apple euphor umbrella tea for tiger I for ink F for fish euphor umbrella alpha lion", "beautiful"),
     ("Spell be for bowl e for egg after apple euphor umbrella thief for tiger effer ink eff for fish euphor umbrella alpha lion", "beautiful"),
     ("Spell off a rabbit e for egg see for cat ee for egg either ink e for van e for egg", "receive"),
+    ("Spell safer card a for apple tea for tiger", "cat"),
+    ("spell key for kite and for nest O for Orange W for watch Alpha Lion E for egg D for Dog G for goat E for egg", "knowledge"),
+    ("spell Gifa Goat O for Orange Vifa Van E4 egg offer rabbit Enfonest mango E4 egg and finest thief for tiger", "government"),
+    ("spell Sifa Kat e for Apple Elfer Lion if a egg and finest Defa Dog a for apple a for rabbit", "calendar"),
+    ("spell Q for Queen Eupha Umbrella EFA Egg S for Sun Tifa Tiger Eiffer Inc oh for Orange and for nest", "question"),
+    ("spell a for rabbit each for heart why for yellow T for Tiger H for heart M for mango", "rhythm"),
     ("Spell S for Sun Eefer Egg Pea for Pen a for Apple Arphor rabbit a for Apple T for Tiger EFAR egg", "separate"),
 ])
 def test_a_word_for_each_letter_survives_mishearing(heard, word):
     assert compose(heard, strict=True) == (word, [word])
 
 
-@pytest.mark.parametrize("said", ["spell FRI event", "spell necessary", "Spell. Beile UTIFUL.", "Spell Fr I Env"])
+@pytest.mark.parametrize("said", ["spell FRI event", "spell necessary", "Spell. Beile UTIFUL.", "Spell Fr I Env",
+                                  "Spell devogad of an apple diva diger", "it is spell devogad for apple diva diger", "it is spell FRI event"])
 def test_unclear_letters_write_nothing(said):
-    with pytest.raises(IntegrityViolation, match="C for cat"):
+    with pytest.raises(IntegrityViolation, match="H for hat"):
         compose(said, strict=True)
 
 
-@pytest.mark.parametrize("text", ["spell check should not be used", "a spell of rain", "spell checkers are tools that I use",
-                                  "spell the name of the king", "can you spell a cat", "they can spell", "spell checkers are good for students and for teachers"])
-def test_spell_can_also_be_an_ordinary_word(text):
-    assert compose(text, strict=True) == (text, [])
+@pytest.mark.parametrize("said,text", [
+    ("word spell check should not be used", "spell check should not be used"), ("a spell of rain", "a spell of rain"),
+    ("they can spell", "they can spell"), ("can you spell a cat", "can you spell a cat"),
+    ("a program that can spell the name of the king", "a program that can spell the name of the king"),
+])
+def test_spell_can_also_be_an_ordinary_word(said, text):
+    assert compose(said, strict=True) == (text, [])
 
 
 def test_reading_exactly_what_is_written():

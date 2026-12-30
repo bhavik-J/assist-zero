@@ -29,7 +29,7 @@ _PHRASES = "|".join(f"(?P<m{i}>{p.replace(' ', _GAP)})" for i, (p, _) in enumera
 # Nobody commands "the colon" or "a new line", so there the words are meant. "a full stop" stays a command: recognition
 # splits names ("Priya" -> "Pri a"). "word comma" writes the word.
 _ARTICLE = r"\b(?:[Tt]he|[Tt]his|[Ee]ach|[Ee]very)(?:\s+word)?\s+|\b[Aa]\s+(?=new\s)"
-_MARK = re.compile(rf"(?P<lead>[\s,.;:?!…-]*)(?:(?P<article>{_ARTICLE})|\b(?P<word>[Ww]ord){_GAP})?"
+_MARK = re.compile(rf"(?P<lead>[\s,.;:?!…-]*+)(?:(?P<article>{_ARTICLE})|\b(?P<word>[Ww]ord){_GAP})?"
                    rf"(?P<phrase>(?i:\b(?:{_PHRASES})\b))(?P<trail>[,.;:?!…-]*)")
 MARKS_ONLY = re.compile(rf"(?i:(?:(?:{re.sub(r'[?]P<[a-z0-9]+>', '?:', _PHRASES)})(?:{_GAP}|$))+)")
 _CAPITAL = re.compile(rf"(?i)\bcapital(?: letter{_GAP}(?=\w)| (\w){_GAP}(?=\1))")
@@ -70,21 +70,22 @@ def join_prose(existing: str, addition: str, strict: bool = False) -> str:
 
 
 # ---------------------------------------------------------------- "spell N E C E S S A R Y", "spell N for nest, E for egg"
+# A recording that starts with "spell" is always letters. Later in a sentence it can be the ordinary word.
 _SPELL = re.compile(r"(?i)(?<!the )(?<!\ba )(?<!word )\bspell\b[\s,.:;]*")
 # How the names of letters come back from speech recognition.
 _SOUNDS = dict(pair.split(":") for pair in "be:b bee:b see:c sea:c dee:d the:d ee:e eff:f gee:g jay:j kay:k okay:k el:l ell:l em:m en:n "
                "and:n oh:o pea:p pee:p queue:q cue:q are:r ess:s as:s tea:t tee:t you:u vee:v ex:x why:y zed:z zee:z eye:i aye:i".split())
 _NATO = set("alpha alfa bravo charlie delta echo foxtrot golf hotel india juliet juliett kilo lima mike november oscar papa quebec "
             "romeo sierra tango uniform victor whiskey whisky xray yankee zulu".split())
-# "C for cat": these words are recognised far better than single letters, even where the "for" is garbled ("off a rabbit").
-_SAMPLES = set("apple ant aeroplane ball bat boy bowl bombay bus bag banana cat cart cow cup car dog doll donkey delhi duck drum egg "
-               "elephant engine ear fish fan frog flag father goat girl grapes gun hat hen house horse ink india igloo ice jug joker "
-               "jam jar kite king key kangaroo lion lemon leaf lamp london monkey mango man moon mother nest nancy nose net orange "
+# "H for hat": these words are recognised far better than single letters, even where the "for" is garbled ("off a rabbit").
+_SAMPLES = set("apple ant aeroplane ball bat boy bowl bombay bus bag banana cat cart card cow cup car dog doll donkey delhi duck drum egg "
+               "elephant engine ear fish fan frog flag father goat girl grapes gun hat heart hen house horse ink inc india igloo ice jug joker "
+               "jam jar kite king kangaroo lion lemon leaf lamp london monkey mango man moon mother nest nancy nose net orange "
                "owl ox onion parrot pen pot pencil queen rabbit rat rose ring sun sugar ship snake star tiger table tree umbrella "
                "uncle van violin vase watch window water xray xylophone xmas yellow yak yacht zebra zoo zip".split())
 _FOR = re.compile(r"(?:for|four|4|\w4)$", re.I)
-UNCLEAR = ("I could not make out the letters, so nothing was written. Please say a word for each letter, like C for cat, "
-           "A for apple, T for tiger.")
+UNCLEAR = ("I could not make out the letters, so nothing was written. Please say a word for each letter, like H for hat, "
+           "O for orange, M for mango, E for egg.")
 
 
 def _letter(token: str) -> str | None:
@@ -94,7 +95,7 @@ def _letter(token: str) -> str | None:
 
 
 def _samples(tokens: list[str]) -> str | None:
-    """The letters of "C for cat, A for apple", if that is how the word was spelled."""
+    """The letters of "H for hat, O for orange", if that is how the word was spelled."""
     def is_sample(i: int) -> bool:
         if not 0 <= i < len(tokens) or tokens[i].isupper():
             return False
@@ -102,6 +103,9 @@ def _samples(tokens: list[str]) -> str | None:
         return w in _SAMPLES or w.removesuffix("s") in _SAMPLES or (
             i > 1 and bool(_FOR.match(tokens[i - 1])) and _letter(tokens[i - 2]) == w[0])
 
+    # As heard: "Kat" for "cat", and "Enfonest" for "N for nest".
+    tokens = [t if t.isupper() else "cat" if t.lower() == "kat" else
+              next((w for w in _SAMPLES if len(w) > 3 and t.lower().endswith(w)), t) for t in tokens]
     found = [i for i in range(len(tokens)) if is_sample(i)]
     # A letter without a word of its own, as in "S, E, P for pen".
     alone = [i for i, t in enumerate(tokens) if len(t) == 1 and t.isalpha() and not is_sample(i + 1)
@@ -137,15 +141,16 @@ def compose(transcript: str, strict: bool = False) -> tuple[str, list[str]]:
     """-> (the text to write, the words the candidate spelled letter by letter)."""
     m = _SPELL.search(transcript)
     if not m:
-        return essay_text(transcript, strict), []
+        return essay_text(re.sub(r"(?i)\bword (?=spell\b)", "", transcript), strict), []
     head, rest = transcript[:m.start()], transcript[m.end():]
     end = next((x for x in _MARK.finditer(rest) if not re.search(r"(?i)hyphen|apostrophe", x["phrase"])), None)
     said, tail = (rest[:end.start()], rest[end.start():]) if end else (rest, "")
     word = _letters(said)
     if word is None:
-        tokens = said.split()
-        single = [t for t in re.findall(r"\w+", said) if len(t) == 1 or t.isupper()]
-        if not head.strip() and tokens and (len(tokens) == 1 or 3 * len(single) >= len(tokens)):  # letters were meant
+        tokens = re.findall(r"\w+", said)
+        spelling = any(t.isupper() and t not in ("A", "I") for t in tokens) or (
+            any(map(_FOR.match, tokens)) and any(t.lower() in _SAMPLES for t in tokens))
+        if tokens and (spelling or not head.strip()):
             raise IntegrityViolation(UNCLEAR)
         return essay_text(transcript, strict), []
     after, more = compose(tail, strict)

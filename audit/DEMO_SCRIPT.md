@@ -7,7 +7,7 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 - `.env` has a fixed `INVIGILATOR_PASSCODE_HASH` (dashboard) and `APPROVAL_PASSCODE_HASH` (candidate's screen), made from two different passcodes (`cd backend && uv run python -m app.security hash '<code>'`). Know both.
 - `cd backend && uv run playwright install chromium` done; one test PDF downloaded on this laptop.
 - Chrome or Edge, **not** Safari or incognito. Microphone allowed for `localhost:5173`. Open the setup page once beforehand and wait until it says that speech is ready, so the 53 MB are not fetched over venue Wi-Fi.
-- Tab 1: `http://localhost:5173/`. Tab 2: `http://localhost:5173/invigilator`, already signed in.
+- Tab 1: `http://localhost:5173/written` (the first page, `/`, asks for the written or the MCQ version). Tab 2: `http://localhost:5173/invigilator`, already signed in.
 - On the landing page set **Font size: Standard** (so the action receipt sits above the fold on a projector).
 - Rehearse the exact phrases below. Do **not** improvise COMMAND sentences containing *define / solution / compute / explain*: they are refused by design (edits are the exception: "replace prove with show" works, because it only rewrites the candidate's own words).
 
@@ -25,6 +25,10 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 | 1:50 | Switch to **Tab 2 (invigilator)** → open Ananya Rao → **Verify chain integrity**. | "The invigilator sees progress live, sees the refused request, and can't see the student's private scratchpad. One click recomputes every SHA-256 hash and Ed25519 signature." | "Recomputed N hashes … all valid", live audit feed with diffs |
 | 2:10 | Back to Tab 1 → **Submit exam → Yes, submit**. Click **Download audit certificate (PDF)**. | "Submission signs the final root. The candidate gets an official answer script and an audit certificate that anyone can verify with only our public key, without ever decrypting the answers." | Result cards: **Signed chain: Verified**, refusals counted; PDF |
 | 2:25 | Close on the result screen. | "Instead of asking examiners to *trust* that the AI didn't help, Assist Zero lets them **check**." | Differentiation |
+
+## Two short extras, if there is time
+- **English paper** (`/written` → **Start English demo**): say *"capital letter the dog was next to the gate full stop"*. It is read back with every mark. Then say *"spell H for hat, O for orange, M for mango, E for egg"*. "Nothing is corrected or predicted here, and the answer script shows the examiner which words the student spelled."
+- **MCQ** (`/mcq` → **Start demo exam**): say *"option B"*, then *"which option is correct"*. "The choice is read back, and the request for help is refused and logged."
 
 ## If something goes wrong live
 - **Voice badge says FALLBACK or OFFLINE:** say "keyboard always works", type a sentence into the answer box (autosaves), and keep going. The receipt story still works with the **Read my answer / Mark for review** buttons ("Button · no AI").

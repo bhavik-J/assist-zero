@@ -68,6 +68,13 @@ The previous AI-generated version of this file is in git history: `git show 8913
 - **Technical:** "`grammar_math.py` tokenizes spoken phrases with a longest-match phrase table and runs a precedence parser (relation > plus/minus > times > over > unary > postfix) into an AST, which emits both LaTeX and a spoken read-back. Unknown words stay verbatim as `\mathrm{…}`. `grammar_code.py` maps spoken tokens ('open paren', 'colon') to Python text with explicit indentation. There's no autocomplete, and code is never executed."
 - **One-liner:** "Deterministic speech-to-LaTeX and speech-to-Python grammars that format but never compute."
 
+### English papers and MCQs
+
+- **Simple:** "In normal subjects spelling isn't marked, so the software may help. In an English paper it may not: no spell check, no predictions, and the student says every comma and every capital. They can spell a word letter by letter, and the answer script underlines exactly those words. In the MCQ version they say 'option B' and hear their choice."
+- **Technical:** "The paper sets the mode, and audit entry #1 signs it. `grammar_prose.py` turns spoken marks, capitals and 'spell H for hat' into text; the recogniser's own punctuation is stripped first. Claude, Wispr Flow and the word list are off, on the server. MCQ options are matched by whole phrases, never by Claude, and the app holds no answer key."
+- *"Speech recognition already spells everything right. Isn't that cheating?"* → "It would be, if we hid it. Its predictions can't be switched off, and they even fix grammar: it changed 12 of our 30 wrong test sentences. So we read every sentence back and tell the examiner which words the student spelled. UK exam boards mark dictated answers in the same way: [AQA](https://www.aqa.org.uk/files/2vT3LmcUzNO62qpl9IH1y7/51ad47a8680caad9e904847a6ebf20b69b994084.pdf) gives all spelling, punctuation and grammar marks only to students who say the punctuation and spell out every word."
+- **One-liner:** "Where language is what's marked, the software writes only what it was told, and says so on the answer script."
+
 ## 8. Invigilator dashboard
 
 - **Simple:** "The invigilator sees each candidate's progress live, sees any flagged requests, and can press one button to prove nothing was altered. They can't see the student's private rough notes."
@@ -112,6 +119,6 @@ The previous AI-generated version of this file is in git history: `git show 8913
 | Database? | SQLite (Postgres optional), AES-GCM encrypted fields. |
 | Languages? | English only. |
 | Is the UDID real? | No, these are clearly labelled simulated profiles. There's no DigiLocker integration. |
-| Tests? | 99 backend, 30 frontend unit, 16 Playwright E2E incl. accessibility and red-team (15/16 passed in the audit run; one flaky). |
+| Tests? | 256 backend, 126 frontend unit, 39 Playwright E2E incl. accessibility, red-team and the real speech recogniser. |
 | Biggest limitation? | Live integrations not yet tested with real keys; the regex guard over-refuses; single-process, single-exam demo. |
 | What would you build next? | Re-issue flow for a candidate's session, KMS-held signing keys, server-side auto-submit at time-out, multi-exam support. |
