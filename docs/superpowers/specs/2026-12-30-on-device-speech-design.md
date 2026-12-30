@@ -17,12 +17,13 @@ voice to Google. Read-back uses whatever voice the browser has.
 4. **Speaking.** A voice inside the app: Piper "Cori" (British, public domain, about 19 MB).
 5. **Fallbacks.** Listening: tinyasr, then Wispr Flow if its key is set, then the browser's recogniser. Speaking: the
    app's voice, then the device's own voice, then the on-screen announcement for screen readers. Typing always works.
-6. **English only.** Hindi, Kannada and Hinglish go away everywhere: setup, commands, refusals, PDFs, README.
+6. **English only.** Hindi, Kannada and Hinglish go away everywhere: setup, commands, refusals, README. Text typed in
+   another script (a name, a quote) still counts and prints correctly.
 7. **Extras.** Wispr Flow and Claude stay, and only run if their keys are set.
 
 ## Limits we accept
-- In a test with 102 computer-voice recordings of exam phrases, 83 came out exactly as if typed. It has not been tested
-  with real students yet.
+- In a test with 102 computer-voice recordings of exam phrases, 83 came out exactly as if typed (finished app, 192
+  recordings: 149). It has not been tested with real students yet.
 - The app's voice needs eSpeak NG (GPL-3.0) to turn text into sounds.
 
 ## Not included

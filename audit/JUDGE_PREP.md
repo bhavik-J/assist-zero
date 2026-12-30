@@ -57,10 +57,10 @@ The previous AI-generated version of this file is in git history: `git show 8913
 
 ## 6. Voice / speech pipeline
 
-- **Simple:** "The microphone only listens while you hold the key. Your voice goes straight to the speech service and only the text comes back to us. We never record or store audio."
-- **Technical:** "An AudioWorklet captures the mic, which is resampled to 16 kHz mono int16 and sent in 1-second packets over a WebSocket to Wispr Flow. The browser authenticates with a short-lived JWT minted by our backend, so the org key never leaves the server. If Wispr isn't configured or fails, it falls back to the browser's Web Speech API for the same utterance. A state machine shows CONNECTING/LIVE/FALLBACK/OFFLINE/ERROR, and keyboard typing always works."
-- **One-liner:** "Hold-to-talk streaming to Wispr Flow with automatic browser-speech fallback; audio never reaches our server."
-- *Be ready to say which provider you're running live (Wispr needs `WISPR_API_KEY`; otherwise Web Speech in Chrome).*
+- **Simple:** "The microphone only listens while you hold the key. Your voice is turned into text on your own device and never leaves it. We never record or store audio."
+- **Technical:** "An AudioWorklet captures the mic, which is resampled to 16 kHz mono and passed to tinyasr, an INT4 Zipformer model in WebAssembly, in a Web Worker. The approved word list biases its beam search. A deterministic clean-up undoes the punctuation and written forms it adds, so our maths and code grammars get the words as spoken. If it cannot run, Wispr Flow (with a key) or the browser's Web Speech API takes over, for the same utterance if one cannot start. A state machine shows CONNECTING/LIVE/FALLBACK/OFFLINE/ERROR, and keyboard typing always works."
+- **One-liner:** "Speech recognition and the voice run on the student's own device, with automatic fallbacks."
+- *Be ready to show the status line: it says "LIVE On this device" or names the fallback in use. Say that accuracy was measured with computer voices (78% of 192 exam phrases exactly right), not yet with real students.*
 
 ## 7. Math & code formatting (grammars)
 
@@ -77,15 +77,15 @@ The previous AI-generated version of this file is in git history: `git show 8913
 ## 9. Reliability & fallbacks
 
 - **Simple:** "If the AI is down, rules take over. If the voice service is down, the browser's voice takes over. If voice fails entirely, typing still works, and unsaved typing survives a page refresh."
-- **Technical:** "Claude → offline regex parser. Wispr → Web Speech → OFFLINE/ERROR with Retry. Typing autosaves after 0.8 s with a localStorage draft, recovered on reload. The timer is server-authoritative (`ends_at`), and all writes are rejected after submission or 5 seconds after time-out, which lets the last words arrive on a slow network. Each exam action runs under a per-session lock in one DB transaction."
+- **Technical:** "Claude → offline regex parser. On-device speech → Wispr Flow → Web Speech → OFFLINE/ERROR with Retry. Typing autosaves after 0.8 s with a localStorage draft, recovered on reload. The timer is server-authoritative (`ends_at`), and all writes are rejected after submission or 5 seconds after time-out, which lets the last words arrive on a slow network. Each exam action runs under a per-session lock in one DB transaction."
 - **One-liner:** "Every external dependency has a deterministic fallback, and the student can always type."
 - *Caveat to know:* the refresh-recovery E2E test is flaky (1 failure in 4 runs during the audit). Avoid improvising a refresh demo until it's fixed.
 
 ## 10. PDFs
 
 - **Simple:** "After submitting, the student and invigilator can download an official answer script and an audit certificate that shows how to independently verify the exam."
-- **Technical:** "Rendered once after submission by headless Chromium via Playwright with bundled Noto Devanagari/Kannada fonts and vendored KaTeX. All values are HTML-escaped and all non-file requests are blocked during rendering. Stored AES-GCM encrypted with a SHA-256 header."
-- **One-liner:** "Chromium-rendered, Indic-font-correct answer script and audit certificate, generated once and stored encrypted."
+- **Technical:** "Rendered once after submission by headless Chromium via Playwright with bundled Noto fonts and vendored KaTeX. All values are HTML-escaped and all non-file requests are blocked during rendering. Stored AES-GCM encrypted with a SHA-256 header."
+- **One-liner:** "Chromium-rendered answer script and audit certificate, generated once and stored encrypted."
 
 ## 11. Tech stack choices (defend in one line each)
 
@@ -95,8 +95,8 @@ The previous AI-generated version of this file is in git history: `git show 8913
 | SQLite | Zero setup for a single-machine exam room; Postgres is one env var away. |
 | Ed25519 + SHA-256 chain | Fast, standard, and verifiable by anyone with a 90-line script. |
 | Claude Opus 5.5 at low effort | Strong instruction-following for strict tool use; low effort keeps latency down; it's optional. |
-| Wispr Flow + Web Speech | A high-quality primary provider and a free, built-in fallback. |
-| Playwright for PDFs | The only practical way we found to shape Devanagari/Kannada correctly and typeset math. |
+| tinyasr + Piper in the browser | No speech service, no per-minute cost, and the voice stays on the device. Wispr Flow and Web Speech are fallbacks. |
+| Playwright for PDFs | The most practical way we found to typeset maths and print names in any script correctly. |
 | React + Vite + Tailwind | Fast to build; accessibility is tested with axe (WCAG 2.2 AA plus AAA contrast). |
 
 ## 12. Rapid-fire Q&A
@@ -106,11 +106,11 @@ The previous AI-generated version of this file is in git history: `git show 8913
 | Does the AI ever write answers? | No. DICTATE has no AI; COMMAND text must be a verbatim slice of what was spoken, then integrity-checked. |
 | What does Claude see? | Only the spoken command, the question number and type. No question text, no answers. |
 | What if Claude is down? | Deterministic offline rules; the response says `router: offline_rules`. |
-| Where is audio stored? | Nowhere. It goes browser → speech provider; we only get text. |
+| Where is audio stored? | Nowhere. It is recognised on the device; we only get text. |
 | How do you prove no tampering? | Hash chain + Ed25519 signatures + signed final root; `verify_audit.py` with the public key. |
 | Can the invigilator read the scratchpad? | No, it's redacted server-side. |
 | Database? | SQLite (Postgres optional), AES-GCM encrypted fields. |
-| Languages? | UI refusals in EN/HI/KN; recognition depends on the provider (Hindi/Kannada on Wispr unconfirmed). |
+| Languages? | English only. |
 | Is the UDID real? | No, these are clearly labelled simulated profiles. There's no DigiLocker integration. |
 | Tests? | 99 backend, 30 frontend unit, 16 Playwright E2E incl. accessibility and red-team (15/16 passed in the audit run; one flaky). |
 | Biggest limitation? | Live integrations not yet tested with real keys; the regex guard over-refuses; single-process, single-exam demo. |

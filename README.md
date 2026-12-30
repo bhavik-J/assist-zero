@@ -45,11 +45,11 @@ Every action is written to a signed, tamper-evident audit trail that the invigil
 flowchart TD
     A["<b>Student voice / keyboard</b>"]:::input --> B{"<b>Hold DICTATE or COMMAND</b>"}:::decision
 
-    B -->|"DICTATE"| C["<b>Wispr Flow / browser speech</b>"]:::dictate
+    B -->|"DICTATE"| C["<b>Speech recognition on the device</b>"]:::dictate
     C --> D["<b>Verbatim answer</b><br/>spoken punctuation, maths and code formatted, never solved"]:::safe
 
     B -->|"COMMAND"| F{"<b>Policy guard</b><br/>deterministic rules"}:::decision
-    F -->|"Request for answers or hints"| G["<b>Refused in the student's language, logged</b>"]:::blocked
+    F -->|"Request for answers or hints"| G["<b>Refused and logged</b>"]:::blocked
     F -->|"Allowed"| E["<b>Intent router</b><br/>Claude picks 1 of 6 tools, or offline rules"]:::command
     E -->|"Navigate / read back / edit"| D
 
@@ -97,13 +97,19 @@ flowchart TD
   * Display: contrast themes, font size and zoom.
   * Speech: screen-reader mode, and an adjustable read-back speech rate with a Preview button.
   * Blindfold mode (`Alt+Shift+B`) hides the screen while everything else keeps working.
-* **Multilingual.** English, Hinglish, Hindi and Kannada. Word counts and integrity checks handle Indic vowel signs, and the PDFs use Noto Indic fonts.
+* **Speech stays on the student's device.** [tinyasr](https://github.com/dkaraush/tinyasr) recognises English in the browser, and the app has its own voice for reading back. Both are fetched once from our own site (about 53 MB) and kept, so the student's voice goes to no speech service. If that cannot run, Wispr Flow (with its key) or the browser's own recognition takes over.
 * **PDF documents.** An official answer script and an invigilator audit certificate, rendered by headless Chromium.
-* **Privacy.** No audio is ever recorded or stored. Audio goes straight from the browser to the speech provider, and only the text is kept.
+* **Privacy.** No audio is ever recorded or stored. Speech is recognised on the device, and only the text is kept. Only the fallbacks (Wispr Flow, or the browser's recognition) send audio to another service, and the screen says when one is in use.
 
 ---
 
 ## What's new
+
+**Speech on the device, in English**
+* Speech recognition and the read-back voice now run in the browser. The setup page downloads them once and shows how far it is.
+* The approved word list tells the recogniser which technical words to expect and how to spell them. A clean-up step undoes what the recogniser adds by itself (commas, capitals, "2x"), so spoken punctuation, maths and code keep working.
+* While speech is still loading, or where it cannot run, the browser's recognition and the device's voice are used, and the exam switches over by itself.
+* The app is in English only. Hindi, Kannada and Hinglish are gone, but names and quotes typed in other scripts still count and print correctly.
 
 **Android phones** ([kanikarawat27/assist-zero#4](https://github.com/kanikarawat27/assist-zero/pull/4))
 * A bottom touch bar on phones and tablets: Previous, Read, Next, and hold-to-talk Dictate and Command.
@@ -133,7 +139,7 @@ flowchart TD
 * Wrong passcodes lock out only the person who typed them, even behind Render's proxy (`TRUSTED_PROXY_HOPS`, default 1 on Render).
 * Dashboard refreshes re-verify only new audit entries, which makes them much faster. **Verify chain integrity** still checks everything.
 * The Wispr Flow MCP glossary import now needs a passcode.
-* Hindi and Kannada word counts and integrity checks are correct.
+* Word counts and integrity checks keep words typed in other scripts whole.
 * A blocked microphone no longer causes an unhandled error, and the site has a favicon.
 
 **Reliability** ([#1](https://github.com/bhavik-J/assist-zero/pull/1), [#2](https://github.com/bhavik-J/assist-zero/pull/2))
@@ -148,7 +154,7 @@ flowchart TD
 
 ## Try the demo
 
-1. Open **https://assist-zero.netlify.app** and click **Start demo exam**. This uses the simulated profile *Ananya Rao* and the sample GATE Computer Science paper.
+1. Open **https://assist-zero.netlify.app**. The first time, wait until the page says that speech is ready. Then click **Start demo exam**. This uses the simulated profile *Ananya Rao* and the sample GATE Computer Science paper.
 2. Check the exam time, enter the [approval passcode](#passcodes) and click **Approve & freeze** to lock the word list.
 3. Click **Go to exam console**, then **Start exam**.
 4. Hold **Hold to dictate** and speak an answer. On a phone, use the touch bar at the bottom of the screen.
@@ -219,7 +225,7 @@ With no configuration, the backend uses SQLite (`backend/assist_zero.db`), gener
 | `APPROVAL_PASSCODE_HASH` | Your own approval passcode, typed on candidates' screens. Must be a different one | A random passcode at every start |
 | `TRUSTED_PROXY_HOPS` | Proxies in front of the backend, so lockouts count per person | 1 on Render, 0 elsewhere |
 | `ANTHROPIC_API_KEY` | Claude routing for COMMAND mode | Offline rules |
-| `WISPR_API_KEY` | Wispr Flow real-time speech | Browser speech recognition |
+| `WISPR_API_KEY` | Wispr Flow speech, used only where recognition cannot run on the device | The browser's own recognition |
 | `PDF_CHROMIUM_PATH` | Your own Chromium for PDFs | Playwright's Chromium |
 
 To generate a key, run this once for each of the two keys:
@@ -232,6 +238,15 @@ Every other setting is described in [`.env.example`](.env.example).
 
 ---
 
+## Speech: what to expect
+
+* **Accuracy.** In a test with 192 computer-voice recordings of exam phrases, 78% came out exactly as if typed: maths 87%, commands 84%, essay sentences 69% and code 67%. Most misses are a single wrong word, such as "weight" for "wait". It has not been tested with real students yet, so try it with your own voice first.
+* **Speed.** On one processor core, words are in the answer about a second after the key is released, even after 40 seconds of speech.
+* **Browsers.** Chrome or Edge, Safari 16.4 or later, Firefox 113 or later. Others use the fallbacks.
+* **Licences.** The files and their licences are listed in [`frontend/public/speech/LICENSES.md`](frontend/public/speech/LICENSES.md). The voice needs eSpeak NG, which is GPL-3.0.
+
+---
+
 ## Testing
 
 ```bash
@@ -240,7 +255,7 @@ cd frontend && npm test && npm run typecheck && npm run lint   # unit tests, typ
 cd frontend && npm run e2e                                     # Playwright end-to-end in Chromium
 ```
 
-The end-to-end suite starts its own backend, a mock Wispr Flow server and Vite.
+The end-to-end suite starts its own backend, a mock Wispr Flow server and Vite. `local-speech.spec.ts` uses the real on-device recogniser and voice, with a recording as the microphone.
 
 ---
 
@@ -248,7 +263,7 @@ The end-to-end suite starts its own backend, a mock Wispr Flow server and Vite.
 
 ### Backend: Render (Docker web service)
 * **Root directory:** `backend`.
-* **Runtime:** Docker. `backend/Dockerfile` includes Playwright Chromium and the Noto Indic fonts.
+* **Runtime:** Docker. `backend/Dockerfile` includes Playwright Chromium and the Noto fonts.
 * **Environment:**
   * For real use, set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY`, `INVIGILATOR_PASSCODE_HASH` and `APPROVAL_PASSCODE_HASH`. Without a database, every restart deletes all exams.
   * For real use, also choose a plan with at least 1 GB of memory. Making a PDF takes the server to about 500 MB, and the free plan has only 512 MB.
@@ -301,6 +316,7 @@ assist-zero/
 │   ├── src/              # React pages: setup, word-list approval, exam console, invigilator dashboard
 │   ├── e2e/              # Playwright end-to-end tests
 │   ├── public/           # Web app manifest and icon (installable on Android)
+│   ├── public/speech/    # On-device speech: recogniser, model and voice, with their licences
 │   ├── scripts/          # Phone preview window (npm run phone:preview)
 │   └── netlify.toml      # Netlify build, /api proxy and app-route fallback
 ├── audit/                # Audit report, demo script, judge prep and deployment notes
