@@ -9,14 +9,20 @@ export interface VoiceConfig {
   phoneme_id_map: Record<string, number[]>
 }
 
-const LONG = 30 // words
+const LONG = 15 // words
 
-/** A piece is only heard once all of it is made, so text is spoken sentence by sentence, and in shorter pieces where
- *  the student dictated no punctuation. */
+/** A piece is only heard once all of it is made, so text is spoken sentence by sentence. Long sentences also break at
+ *  commas, or anywhere if the student dictated none. */
 export function chunks(text: string): string[] {
   return text.split(/(?<=[.?!])\s+|\s*\n\s*/).flatMap((sentence) => {
     const words = sentence.split(/\s+/).filter(Boolean)
-    return Array.from({ length: Math.ceil(words.length / LONG) }, (_, i) => words.slice(i * LONG, (i + 1) * LONG).join(' '))
+    const out: string[][] = [[]]
+    for (const word of words) {
+      const piece = out.at(-1)!
+      piece.push(word)
+      if (words.length > LONG && (piece.length === LONG || (piece.length > 5 && /[,;:]$/.test(word)))) out.push([])
+    }
+    return out.map((piece) => piece.join(' ')).filter(Boolean)
   })
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { tidy } from './tidy'
+import { speechContext, tidy } from './tidy'
 
 // Left: what tinyasr really wrote for recordings of the phrase on the right.
 const TERMS = ['deadlock', 'Dijkstra', 'TCP', 'UDP', 'SJF', 'big O', 'AVL tree', 'round robin']
@@ -48,6 +48,20 @@ test.each([
   ['Print open paren x close parencolon.', 'print open paren x close paren colon'],
   ['Dev equals 5.', 'dev equals 5'],
   ['Intent equals 1.', 'intent equals 1'],
+  ['New line intent equals 1.', 'new line intent equals 1'],
 ])('code: capitals go, and mishearings that cannot be code are read as code: %s', (heard, said) => { expect(code(heard)).toBe(said) })
 
 test('nothing heard stays nothing', () => { expect(prose('')).toBe(''); expect(math('...')).toBe('') })
+
+test('only dictated code has its mishearings read as code: the words of a command are left alone', () => {
+  expect(speechContext('DICTATE', 'code', '')).toEqual({ kind: 'code', sentenceStart: true })
+  const command = speechContext('COMMAND', 'code', '')
+  expect(tidy('Write open paren and close paren.', command, TERMS)).toBe('write open paren and close paren')
+  expect(tidy('Replace 2x with 3x.', speechContext('COMMAND', 'math', ''), TERMS)).toBe('replace 2 x with 3 x') // as the answer has it
+})
+
+test('a sentence starts in an empty answer, after its end, or on a new line', () => {
+  const starts = (answer: string) => speechContext('DICTATE', 'essay', answer).sentenceStart
+  expect([starts(''), starts('It is a heap. '), starts('Why?\n'), starts('It is a'), starts('It is a heap,')]).toEqual([true, true, true, false, false])
+  expect(speechContext('COMMAND', 'essay', '').sentenceStart).toBe(false)
+})

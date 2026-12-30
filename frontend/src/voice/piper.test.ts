@@ -16,11 +16,13 @@ test('gives the model exactly the sounds that Piper itself does', async () => {
     expect((await Promise.all(chunks(text).map((c) => sounds(c, config)))).map((s) => toIds(s, config).map(Number)), text).toEqual(ids)
 })
 
-test('speaks in pieces, so a long answer starts at once', () => {
+test('speaks in short pieces, so the first words come quickly', () => {
   expect(chunks('Question 1. Explain deadlock.\n10 marks')).toEqual(['Question 1.', 'Explain deadlock.', '10 marks'])
   expect(chunks('It is 17.4 ms, not 6.2.')).toEqual(['It is 17.4 ms, not 6.2.'])
-  const dictated = Array.from({ length: 70 }, (_, i) => `word${i}`).join(' ') // no punctuation at all
-  expect(chunks(dictated).map((c) => c.split(' ').length)).toEqual([30, 30, 10])
+  expect(chunks('Write a function that returns the index of the target in the sorted list, or -1 if it is absent.'))
+    .toEqual(['Write a function that returns the index of the target in the sorted list,', 'or -1 if it is absent.'])
+  const dictated = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ') // no punctuation at all
+  expect(chunks(dictated).map((c) => c.split(' ').length)).toEqual([15, 15, 10])
   expect(chunks(dictated).join(' ')).toBe(dictated)
   expect(chunks(' \n ')).toEqual([])
 })

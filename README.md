@@ -107,7 +107,7 @@ flowchart TD
 
 **Speech on the device, in English**
 * Speech recognition and the read-back voice now run in the browser. The setup page downloads them once and shows how far it is.
-* The approved word list tells the recogniser which technical words to expect and how to spell them. A clean-up step undoes what the recogniser adds by itself (commas, capitals, "2x"), so spoken punctuation, maths and code keep working.
+* The approved word list tells the recogniser which technical words to expect and how to spell them. A clean-up step undoes what the recogniser adds by itself (commas, capitals, "2x"), so spoken punctuation, maths and code keep working. In dictated code it also corrects a few mishearings that cannot be code there, such as "dev f open paren" for "def f open paren"; every line of code is read back, so the student hears the result.
 * While speech is still loading, or where it cannot run, the browser's recognition and the device's voice are used, and the exam switches over by itself.
 * The app is in English only. Hindi, Kannada and Hinglish are gone, but names and quotes typed in other scripts still count and print correctly.
 
@@ -242,7 +242,7 @@ Every other setting is described in [`.env.example`](.env.example).
 
 * **Accuracy.** In a test with 192 computer-voice recordings of exam phrases, 78% came out exactly as if typed: maths 87%, commands 84%, essay sentences 69% and code 67%. Most misses are a single wrong word, such as "weight" for "wait". It has not been tested with real students yet, so try it with your own voice first.
 * **Speed.** On one processor core, words are in the answer about a second after the key is released, even after 40 seconds of speech.
-* **Browsers.** Chrome or Edge, Safari 16.4 or later, Firefox 113 or later. Others use the fallbacks.
+* **Browsers.** Chrome or Edge, Safari 16.4 or later, Firefox 114 or later. Others use the fallbacks.
 * **Downloads.** Hosted sites fetch the speech files from this public repository on GitHub, because 53 MB per new student would soon use up the free plans of Render (5 GB a month) and Netlify. If GitHub cannot be reached, the site's own copy is used. A local copy of the project always uses its own files.
 * **Licences.** The files and their licences are listed in [`frontend/public/speech/LICENSES.md`](frontend/public/speech/LICENSES.md). The voice needs eSpeak NG, which is GPL-3.0.
 

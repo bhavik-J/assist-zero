@@ -25,7 +25,7 @@ export class Tinyasr {
   private file = 0
   private hints: string[] = []
   private words: string[] = []
-  private heard: Float32Array[] = []
+  private heard: Float32Array[] | null = null // while it is short enough for a second try
 
   private constructor(x: Exports, models: number) { this.x = x; this.models = models }
 
@@ -40,13 +40,15 @@ export class Tinyasr {
   start(hints: string[]): void {
     this.cancel()
     this.hints = hints
+    this.heard = []
     this.open()
   }
 
   /** 16 kHz mono. Returns the words finished so far. */
   push(pcm: Float32Array): string {
     if (!this.file) return ''
-    this.heard.push(pcm.slice())
+    this.heard?.push(pcm.slice())
+    if (this.heard && length(this.heard) > SHORT) this.heard = null
     this.feed(pcm)
     return this.words.join(' ')
   }
@@ -54,22 +56,22 @@ export class Tinyasr {
   finish(): string {
     if (!this.file) return ''
     let text = this.close()
-    const all = join(this.heard)
+    const all = join(this.heard ?? [])
     const peak = all.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
     // A very short phrase sometimes comes back empty. Louder and with silence around it, it is usually heard.
-    if (!text && all.length <= SHORT && peak > SILENT) {
+    if (!text && peak > SILENT) {
       this.open()
       this.feed(join([new Float32Array(RATE / 2), all.map((v) => (v * 0.9) / peak), new Float32Array(RATE)]))
       text = this.close()
     }
-    this.heard = []
+    this.heard = null
     return text
   }
 
   cancel(): void {
     if (this.file) this.x.tinyasr_file_free(this.file)
     this.file = 0
-    this.heard = []
+    this.heard = null
   }
 
   private open(): void {
@@ -98,8 +100,10 @@ export class Tinyasr {
   }
 }
 
+const length = (parts: Float32Array[]) => parts.reduce((n, p) => n + p.length, 0)
+
 function join(parts: Float32Array[]): Float32Array {
-  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0))
+  const out = new Float32Array(length(parts))
   parts.reduce((at, p) => { out.set(p, at); return at + p.length }, 0)
   return out
 }

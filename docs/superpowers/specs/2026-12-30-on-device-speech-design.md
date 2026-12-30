@@ -14,7 +14,8 @@ voice to Google. Read-back uses whatever voice the browser has.
    The student's voice never leaves the device.
 2. **Hints.** The invigilator-approved word list goes to tinyasr as recognition hints, as it does for Wispr Flow.
 3. **Clean-up.** tinyasr adds commas, capitals and written forms ("2x", "dx") by itself. A clean-up step undoes that,
-   so spoken punctuation, maths and code keep working. It never adds a word the student did not say.
+   so spoken punctuation, maths and code keep working. Words stay as they were heard, except for a few mishearings in
+   dictated code that cannot be code there; code is read back to the student.
 4. **Speaking.** A voice inside the app: Piper "Cori" (British, public domain, about 19 MB).
 5. **Fallbacks.** Listening: tinyasr, then Wispr Flow if its key is set, then the browser's recogniser. Speaking: the
    app's voice, then the device's own voice, then the on-screen announcement for screen readers. Typing always works.

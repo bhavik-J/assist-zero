@@ -12,6 +12,7 @@ import { api, ApiError } from '../lib/api'
 import { matchesCombo, releasesCombo } from '../lib/shortcuts'
 import { loadAppVoice, speak, stopSpeaking } from '../lib/tts'
 import type { ActionResult, AnswerView, ExamPaper, ExamState, Question, SubmitResult } from '../lib/types'
+import { speechContext } from '../voice/tidy'
 import { useVoice } from '../voice/useVoice'
 
 type Mode = 'IDLE' | 'DICTATE' | 'COMMAND'
@@ -183,8 +184,7 @@ export function ExamPage() {
     stopSpeaking()
     setMode(m)
     announce(m === 'DICTATE' ? 'Dictation mode. Speak your answer.' : 'Command mode. Speak a command.')
-    const type = l.paper?.questions.find((q) => q.id === l.current)?.type
-    voice.press({ kind: type === 'math' || type === 'code' ? type : 'prose', sentenceStart: m === 'DICTATE' && /(^|[.?!\n])\s*$/.test(l.drafts[l.current] ?? '') })
+    voice.press(speechContext(m, l.paper?.questions.find((q) => q.id === l.current)?.type, l.drafts[l.current] ?? ''))
   }, [voice])
 
   const { release } = voice

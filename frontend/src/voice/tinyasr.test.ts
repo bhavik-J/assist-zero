@@ -38,3 +38,13 @@ test('returns what is finished while the student is still talking', () => {
 test('a damaged model is refused with a reason', () => {
   expect(() => Tinyasr.load(file('tinyasr.wasm'), new ArrayBuffer(64), file('vad.onnx'))).toThrow()
 })
+
+test('a long recording is not kept in memory', () => {
+  const kept = () => (asr as unknown as { heard: Float32Array[] | null }).heard
+  asr.start([])
+  asr.push(new Float32Array(7 * 16000))
+  expect(kept()).toHaveLength(1) // short so far: may need a second try
+  asr.push(new Float32Array(2 * 16000))
+  expect(kept()).toBeNull()
+  expect(asr.finish()).toBe('')
+})

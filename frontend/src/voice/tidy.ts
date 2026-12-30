@@ -1,8 +1,14 @@
 /** What the student is dictating into. `sentenceStart`: the next word begins a sentence of the answer. */
 export interface SpeechContext { kind: 'prose' | 'math' | 'code'; sentenceStart: boolean }
 
+/** Commands keep their words: only dictated code has its mishearings read as code. */
+export function speechContext(mode: 'DICTATE' | 'COMMAND', questionType: string | undefined, answer: string): SpeechContext {
+  const dictated = mode === 'DICTATE'
+  return { kind: questionType === 'math' || (questionType === 'code' && dictated) ? questionType : 'prose', sentenceStart: dictated && /(^|[.?!\n])\s*$/.test(answer) }
+}
+
 /** tinyasr writes like a typist: it adds commas and capitals nobody dictated, and turns "2 x" into "2x". The exam's
- *  grammars expect the words as spoken, so this undoes it. It never adds a word the student did not say. */
+ *  grammars expect the words as spoken, so this undoes it. Words stay as they were heard, except for the mishearings in dictated code listed at `code` below. */
 export function tidy(heard: string, { kind, sentenceStart }: SpeechContext, terms: string[]): string {
   const text = heard.replace(/(\d),(?=\d{3}\b)/g, '$1') // 1,000 -> 1000
   if (kind !== 'prose') return (kind === 'math' ? math : code)(plain(text.replace(SYMBOL, (s) => ` ${SPOKEN[s]} `).replace(MINUS, ' minus ')).toLowerCase())
@@ -35,9 +41,9 @@ const math = (s: string) => s
   .replace(/(\d)([a-z])\b/g, '$1 $2').replace(/\bd([xyt])\b/g, 'd $1') // 2x, dx
   .replace(/\bt of\b/g, 'T of').replace(/\bbig o\b/g, 'big O') // how these are written
 
-/** Only mishearings that cannot be code in that place. */
+/** Only mishearings that cannot be code in that place. The student hears every line of code read back. */
 const code = (s: string) => s
   .replace(/\bperen\b/g, 'paren').replace(/\bparen(?!s\b)(?=[a-z])/g, 'paren ').replace(/\bex closed?\b/g, 'x close')
   .replace(/(^|new line )dev (?=.*\bopen paren\b)/g, '$1def ')
-  .replace(/\bnew line (?:in dent|in then|intent)\b/g, 'new line indent')
+  .replace(/\bnew line (?:in dent|in then|intent)\b(?! (?:equals|dot|open|comma|colon|plus|minus|times)\b)/g, 'new line indent')
   .replace(/\bopen paren and close paren\b/g, 'open paren n close paren')
