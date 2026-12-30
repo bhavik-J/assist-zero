@@ -1,20 +1,30 @@
-/** The speech files on our own site (public/speech). Each is fetched once, checked by unpacking it, then kept by the browser. */
+/** The speech files on our own site (public/speech). Each is fetched once, checked, then kept by the browser. */
 const STORE = 'assist-zero-speech-1' // raise the number when a file in public/speech changes
+
+/** Unpacked sizes, so that a download that broke off is never taken for a whole file. */
+export const SIZES: Record<string, number> = {
+  'asr-en.tzf.gz': 38257705,
+  'ort.wasm.gz': 14848852,
+  'tinyasr-relaxed.wasm.gz': 881201,
+  'tinyasr.wasm.gz': 885977,
+  'vad.onnx.gz': 2204103,
+  'voice-en.json': 1727,
+  'voice-en.onnx.gz': 19349803,
+}
 
 export async function speechFile(name: string, onBytes: (n: number) => void = () => {}): Promise<ArrayBuffer> {
   const url = `/speech/${name}`
   const store = 'caches' in globalThis ? await caches.open(STORE).catch(() => null) : null
-  const kept = await store?.match(url)
-  if (kept) {
-    const packed = await kept.arrayBuffer()
-    onBytes(packed.byteLength)
-    return unpack(packed)
-  }
+  const kept = await (await store?.match(url))?.arrayBuffer()
+  const whole = kept && await unpack(kept).catch(() => null)
+  if (whole?.byteLength === SIZES[name]) { onBytes(kept!.byteLength); return whole }
+
   const r = await fetch(url)
   // A static host answers a missing file with the app's own page.
   if (!r.ok || r.headers.get('content-type')?.includes('text/html')) throw new Error(`${name} is not on the server (HTTP ${r.status}).`)
   const packed = await read(r, onBytes)
-  const file = await unpack(packed) // throws on a damaged download, so only good files are kept
+  const file = await unpack(packed)
+  if (file.byteLength !== SIZES[name]) throw new Error(`${name} arrived incomplete.`)
   await store?.put(url, new Response(packed)).catch(() => {}) // storage full: works now, fetched again next time
   return file
 }

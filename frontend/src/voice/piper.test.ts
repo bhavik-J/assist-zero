@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { beforeAll, expect, test } from 'vitest'
+import { Resampler } from './pcm'
 import { chunks, Piper, sounds, toIds, type VoiceConfig } from './piper'
 import { Tinyasr } from './tinyasr'
 
@@ -25,7 +26,9 @@ test('speaks in pieces, so a long answer starts at once', () => {
 })
 
 let voice: Piper
-beforeAll(async () => { voice = await Piper.load(file('ort.wasm'), file('voice-en.onnx'), config) }, 60_000)
+// Piper varies its delivery a little each time; without that these tests always get the same recording.
+const steady = { ...config, inference: { ...config.inference, noise_scale: 0, noise_w: 0 } }
+beforeAll(async () => { voice = await Piper.load(file('ort.wasm'), file('voice-en.onnx'), steady) }, 60_000)
 
 async function say(text: string, rate: number) {
   const parts: Float32Array[] = []
@@ -34,12 +37,10 @@ async function say(text: string, rate: number) {
 }
 
 test('what it says can be understood: tinyasr writes it down again', async () => {
-  const [pcm] = await say('You have 45 minutes left.', 1)
-  const step = voice.sampleRate / 16000
-  const at16k = Float32Array.from({ length: Math.floor(pcm.length / step) }, (_, i) => pcm[Math.floor(i * step)])
+  const [pcm] = await say('Explain the necessary conditions for deadlock.', 1)
   const asr = Tinyasr.load(file('tinyasr.wasm'), file('asr-en.tzf'), file('vad.onnx'))
-  asr.start([]); asr.push(at16k); asr.push(new Float32Array(16000))
-  expect(asr.finish()).toMatch(/you have 45 minutes left/i)
+  asr.start([]); asr.push(new Resampler(voice.sampleRate).push(pcm)); asr.push(new Float32Array(16000))
+  expect(asr.finish()).toMatch(/explain the necessary conditions for deadlock/i)
 }, 60_000)
 
 test('double speed takes about half the time', async () => {
