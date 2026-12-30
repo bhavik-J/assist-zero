@@ -227,7 +227,7 @@ function SessionView({ sid }: { sid: string }) {
         <Section id="answers" title="Answers" description="The candidate's private scratchpad is never shown here.">
           {detail.questions.map((q) => (
             <div key={q.id} className="rounded-md border border-line p-3">
-              <p className="font-semibold">Question {q.number} · {q.type} · {q.marks} marks {q.marked_for_review && <Badge tone="neutral">REVIEW</Badge>}</p>
+              <p className="font-semibold">Question {q.number} · {q.type} · {q.marks} mark{q.marks === 1 ? '' : 's'} {q.marked_for_review && <Badge tone="neutral">REVIEW</Badge>}</p>
               {q.content ? <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-sm">{q.content}</pre> : <p className="mt-1 text-muted">Not attempted.</p>}
             </div>
           ))}

@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Link, Route, Routes } from 'react-router-dom'
 import { Loading } from './components/ui'
 import { DictionaryPage } from './pages/DictionaryPage'
+import { HomePage } from './pages/HomePage'
 import { SetupPage } from './pages/SetupPage'
 
 // Code-split: KaTeX and the console/dashboard load only when those routes open.
@@ -27,7 +28,9 @@ export default function App() {
       <main id="main" className="mx-auto max-w-5xl space-y-6 px-4 py-6">
         <Suspense fallback={<Loading label="Opening the screen…" />}>
         <Routes>
-          <Route path="/" element={<SetupPage />} />
+          <Route path="/" element={<HomePage />} />
+          <Route path="/written" element={<SetupPage key="written" kind="written" />} />
+          <Route path="/mcq" element={<SetupPage key="mcq" kind="mcq" />} />
           <Route path="/setup/:sid/dictionary" element={<DictionaryPage />} />
           <Route path="/exam/:sid" element={<ExamPage />} />
           <Route path="/invigilator" element={<InvigilatorPage />} />

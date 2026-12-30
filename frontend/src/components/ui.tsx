@@ -78,7 +78,7 @@ export function Loading({ label }: { label: string }) {
   )
 }
 
-const STEPS = ['Setup', 'Dictionary approval', 'Exam', 'Submitted']
+const STEPS = ['Setup', 'Approval', 'Exam', 'Submitted']
 
 /** Where the candidate is in the four-step journey, so nobody wonders what comes next. */
 export function Steps({ current }: { current: 1 | 2 | 3 | 4 }) {

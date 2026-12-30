@@ -2,7 +2,8 @@ import { BookmarkCheck, Bookmark, ChevronLeft, ChevronRight, EyeOff, FileCheck2,
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useParams } from 'react-router-dom'
-import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
+import { Choices, CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
+import { WhatToSay } from '../components/exam/WhatToSay'
 import { Blindfold } from '../components/exam/Blindfold'
 import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, SessionLoadError, Steps } from '../components/ui'
 import { DownloadPdf } from '../components/DownloadPdf'
@@ -17,7 +18,8 @@ import { useVoice } from '../voice/useVoice'
 
 type Mode = 'IDLE' | 'DICTATE' | 'COMMAND'
 type SaveState = 'saved' | 'pending' | 'saving' | 'error'
-const TYPE = { essay: 'Essay', math: 'Mathematics', code: 'Programming (Python)', data: 'Data interpretation' } as const
+const TYPE = { essay: 'Essay', math: 'Mathematics', code: 'Programming (Python)', data: 'Data interpretation', mcq: 'Multiple choice' } as const
+const marks = (q: Question) => `${q.marks} mark${q.marks === 1 ? '' : 's'}`
 const SAVE_DELAY_MS = 800
 const SAVE_MAX_WAIT_MS = 5000 // typing with no 800 ms pause still reaches the server this often
 const LAST_WORDS_MS = 6000 // the server takes answers for 5 seconds after the end, and this page's clock can be a second early
@@ -178,14 +180,17 @@ export function ExamPage() {
     catch (e) { fail(e) } finally { setBusy(false) }
   }, [sid, flushSaves, handle, fail])
 
-  const begin = useCallback((m: Exclude<Mode, 'IDLE'>) => {
+  const typeNow = useCallback(() => live.current.paper?.questions.find((q) => q.id === live.current.current)?.type, [])
+  const begin = useCallback((key: Exclude<Mode, 'IDLE'>) => {
     const l = live.current
     if (l.mode !== 'IDLE' || l.busy || l.status !== 'in_progress') return
+    const type = typeNow()
+    const m = type === 'mcq' ? 'COMMAND' : key // there is nothing to dictate, so both keys take a command
     stopSpeaking()
     setMode(m)
     announce(m === 'DICTATE' ? 'Dictation mode. Speak your answer.' : 'Command mode. Speak a command.')
-    voice.press(speechContext(m, l.paper?.questions.find((q) => q.id === l.current)?.type, l.drafts[l.current] ?? ''))
-  }, [voice])
+    voice.press(speechContext(m, type, l.drafts[l.current] ?? '', l.paper?.language_paper))
+  }, [voice, typeNow])
 
   const { release } = voice
   const lastWords = useRef<Promise<void>>(Promise.resolve())
@@ -228,12 +233,13 @@ export function ExamPage() {
     }
     const up = (e: KeyboardEvent) => {
       const m = live.current.mode
-      if (m !== 'IDLE' && releasesCombo(e, m === 'DICTATE' ? sc.dictate : sc.command)) { e.preventDefault(); void finish() }
+      const held = typeNow() === 'mcq' ? [sc.dictate, sc.command] : [m === 'DICTATE' ? sc.dictate : sc.command]
+      if (m !== 'IDLE' && held.some((combo) => releasesCombo(e, combo))) { e.preventDefault(); void finish() }
     }
     const blur = () => { if (live.current.mode !== 'IDLE') void finish() }
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur) }
-  }, [paper, begin, finish, button])
+  }, [paper, begin, finish, button, typeNow])
 
   useEffect(() => { announce(blindfold ? 'Blindfold mode on. Screen hidden; everything else continues. Press Alt Shift B to exit.' : 'Blindfold mode off.') }, [blindfold])
 
@@ -298,6 +304,25 @@ export function ExamPage() {
   const a = answers[q.id]
   const locked = status !== 'in_progress' || !!busy
   const sc = paper.settings.shortcuts
+  const mcq = q.type === 'mcq'
+
+  function choose(letter: string) {
+    if (rewriting || remaining === 0) return
+    onType(q.id, letter); setReceipt(null)
+    // In screen-reader mode the screen reader has just read the option itself.
+    if (!paper!.settings.screen_reader_mode) say(letter ? `Option ${letter} chosen: ${q.options!['ABCDEF'.indexOf(letter)]}.` : 'Answer cleared.')
+  }
+
+  const answer = (
+    <Section id="answer" title="Your answer">
+      {mcq ? <Choices q={q} value={drafts[q.id] ?? ''} onChoose={choose} disabled={status !== 'in_progress'} />
+        : <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} readOnly={rewriting || remaining === 0} strict={paper.language_paper} />}
+      <p className="text-sm text-muted" aria-live="polite">
+        {{ saved: 'All changes saved.', pending: mcq ? 'Saving…' : 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
+        {(q.type === 'essay' || q.type === 'data') && ` · ${a?.word_count ?? 0} words`}
+      </p>
+    </Section>
+  )
 
   return (
     <div className="space-y-4 pb-40 lg:pb-0">
@@ -332,17 +357,24 @@ export function ExamPage() {
       )}
 
       <div className="grid gap-4 lg:grid-cols-[14rem_1fr]">
-        <nav aria-label="Questions" className="rounded-lg border border-line bg-surface p-3">
-          <ol className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+        <nav aria-label="Questions" className={`rounded-lg border border-line bg-surface p-3 ${paper.kind === 'mcq' ? 'max-lg:order-last' : ''}`}>
+          <ol className={`grid gap-2 ${paper.kind === 'mcq' ? 'grid-cols-5 lg:grid-cols-3' : 'grid-cols-2 lg:grid-cols-1'}`}>
             {paper.questions.map((x) => {
               const ax = answers[x.id]
+              const state = `${ax?.attempted ? 'answered' : 'not attempted'}${ax?.marked_for_review ? ' · review' : ''}`
               return (
                 <li key={x.id}>
                   <button type="button" aria-current={x.id === q.id ? 'step' : undefined} disabled={!!busy}
+                    aria-label={paper.kind === 'mcq' ? `Question ${x.number}, ${ax?.content ? `option ${ax.content}` : 'not attempted'}${ax?.marked_for_review ? ', marked for review' : ''}` : undefined}
                     onClick={() => void button('navigate_exam', { action: 'goto', question_number: x.number })}
-                    className={`w-full rounded-md border px-3 py-2 text-left ${x.id === q.id ? 'border-accent bg-raised' : 'border-line'}`}>
-                    <span className="font-semibold">Question {x.number}</span>
-                    <span className="block text-sm text-muted">{TYPE[x.type]} · {ax?.attempted ? 'answered' : 'not attempted'}{ax?.marked_for_review ? ' · review' : ''}</span>
+                    className={`w-full rounded-md border ${paper.kind === 'mcq' ? 'px-1 text-center' : 'px-3 text-left'} py-2 ${x.id === q.id ? 'border-accent bg-raised' : 'border-line'}`}>
+                    {paper.kind === 'mcq' ? <>
+                      <span className="font-semibold">{x.number}</span>
+                      <span className={`block font-mono text-sm ${ax?.marked_for_review ? 'text-warn' : 'text-muted'}`}>{ax?.content || '–'}{ax?.marked_for_review && <Bookmark aria-hidden className="ml-0.5 inline size-3" />}</span>
+                    </> : <>
+                      <span className="font-semibold">Question {x.number}</span>
+                      <span className="block text-sm text-muted">{TYPE[x.type]} · {state}</span>
+                    </>}
                   </button>
                 </li>
               )
@@ -351,7 +383,7 @@ export function ExamPage() {
         </nav>
 
         <div className="min-w-0 space-y-4">
-          <Section id="question" title={`Question ${q.number} · ${TYPE[q.type]} · ${q.marks} marks`}>
+          <Section id="question" title={`Question ${q.number} · ${TYPE[q.type]} · ${marks(q)}`}>
             <p className="text-lg leading-relaxed">{q.prompt}</p>
             {q.guidance && <p className="text-sm text-muted">{q.guidance}</p>}
             <div className="flex flex-wrap gap-2">
@@ -377,17 +409,27 @@ export function ExamPage() {
             )}
           </Section>
 
+          {mcq && answer}
+
           <Section id="voice" title="Voice">
             <VoiceStatus status={voice.status} />
+            {paper.language_paper && <Notice tone="warn">
+              <p><strong>Language paper.</strong> Spell check, auto-correct, suggestions and pasting from elsewhere are off, and only what you say or type is written. Name every mark, say “capital letter” before a capital, and spell the words you want spelling marks for. Speech recognition can change the ending of a word, so listen when your sentence is read back.</p>
+            </Notice>}
             <div className="flex flex-wrap gap-3">
-              <HoldButton label="Hold to dictate" combo={sc.dictate} variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
-              <HoldButton label="Hold for command" combo={sc.command} variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
+              {mcq ? <HoldButton label="Hold to speak" combo={sc.command} variant="dictate" active={mode !== 'IDLE'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} /> : <>
+                <HoldButton label="Hold to dictate" combo={sc.dictate} variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
+                <HoldButton label="Hold for command" combo={sc.command} variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
+              </>}
               {(voice.status.state === 'ERROR' || voice.status.state === 'OFFLINE') && <button type="button" className={btnSecondary} onClick={voice.retry}>Retry voice</button>}
             </div>
             <p className="text-sm text-muted">
-              <strong className="text-ok">DICTATE</strong> writes your words straight into the answer, with no AI.{' '}
-              <strong className="text-warn">COMMAND</strong> navigates, edits and reads back. It can never add words or give answers.
+              {mcq ? 'Say “option B” and the choice is read back to you. No AI is involved, and it never gives answers.' : <>
+                <strong className="text-ok">DICTATE</strong> writes your words straight into the answer, with no AI.{' '}
+                <strong className="text-warn">COMMAND</strong> navigates, edits and reads back. It can never add words or give answers.
+              </>}
             </p>
+            <WhatToSay type={q.type} languagePaper={!!paper.language_paper} />
             {mode !== 'IDLE' && <p className="rounded-md border border-line bg-bg p-3 text-muted" aria-hidden>{voice.partial || 'Listening…'}</p>}
             {busy && <Loading label={`${busy}…`} />}
             {voice.error && <ErrorBanner message={voice.error} />}
@@ -400,26 +442,20 @@ export function ExamPage() {
             )}
           </Section>
 
-          <Section id="answer" title="Your answer">
-            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} readOnly={rewriting || remaining === 0} />
-            <p className="text-sm text-muted" aria-live="polite">
-              {{ saved: 'All changes saved.', pending: 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
-              {q.type !== 'code' && q.type !== 'math' && ` · ${a?.word_count ?? 0} words`}
-            </p>
-          </Section>
+          {!mcq && answer}
         </div>
       </div>
       {blindfold && <Blindfold mode={mode} questionNumber={q.number} onExit={() => setBlindfold(false)} />}
       {/* Phones and tablets have no keyboard shortcuts: keep the voice keys and navigation under the thumb, in the same place in Blindfold mode. */}
       <div className={`fixed inset-x-0 bottom-0 z-60 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--badge,0px))] lg:hidden ${blindfold ? 'bg-black' : 'border-t border-line bg-surface shadow-[0_-4px_12px_rgba(0,0,0,0.3)]'}`}>
-        <TouchControls mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
+        <TouchControls mcq={mcq} mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
           onNav={(action) => void button('navigate_exam', { action, question_number: null })} />
       </div>
     </div>
   )
 }
 
-function TouchControls({ mode, locked, onDown, onUp, onNav }: { mode: Mode; locked: boolean; onDown: (m: Exclude<Mode, 'IDLE'>) => void; onUp: () => void; onNav: (action: 'previous' | 'read_question' | 'next') => void }) {
+function TouchControls({ mcq, mode, locked, onDown, onUp, onNav }: { mcq: boolean; mode: Mode; locked: boolean; onDown: (m: Exclude<Mode, 'IDLE'>) => void; onUp: () => void; onNav: (action: 'previous' | 'read_question' | 'next') => void }) {
   const nav = `${btnSecondary} min-w-0 flex-1 px-0!`
   return (
     <div className="mx-auto w-full max-w-2xl space-y-2">
@@ -434,15 +470,16 @@ function TouchControls({ mode, locked, onDown, onUp, onNav }: { mode: Mode; lock
           Next<ChevronRight aria-hidden className="size-5 shrink-0 max-sm:hidden" />
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <HoldButton label="Dictate" combo="" variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => onDown('DICTATE')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
-        <HoldButton label="Command" combo="" variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
-      </div>
+      {mcq ? <HoldButton label="Hold to speak" combo="" variant="dictate" active={mode !== 'IDLE'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
+        : <div className="grid grid-cols-2 gap-2">
+          <HoldButton label="Dictate" combo="" variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => onDown('DICTATE')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
+          <HoldButton label="Command" combo="" variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
+        </div>}
     </div>
   )
 }
 
-function Workspace({ q, a, value, onType, disabled, readOnly }: { q: Question; a?: AnswerView; value: string; onType: (v: string) => void; disabled: boolean; readOnly: boolean }) {
+function Workspace({ q, a, value, onType, disabled, readOnly, strict }: { q: Question; a?: AnswerView; value: string; onType: (v: string) => void; disabled: boolean; readOnly: boolean; strict?: boolean }) {
   if (q.type === 'math') return (
     <div className="space-y-3">
       <MathPreview lines={a?.math ?? []} />
@@ -455,7 +492,7 @@ function Workspace({ q, a, value, onType, disabled, readOnly }: { q: Question; a
       <Editor id={`ans-${q.id}`} label="Code (typing allowed; never run or auto-corrected)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} mono rows={8} />
     </div>
   )
-  return <Editor id={`ans-${q.id}`} label="Answer text (typing allowed)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} rows={q.type === 'data' ? 6 : 12} />
+  return <Editor id={`ans-${q.id}`} label="Answer text (typing allowed)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} strict={strict} rows={q.type === 'data' ? 6 : 12} />
 }
 
 function ModeBadge({ mode, busy }: { mode: Mode; busy: boolean }) {

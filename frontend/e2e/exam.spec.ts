@@ -174,7 +174,7 @@ test('a speech engine that never answers cannot hold up the submission at time-o
 })
 
 test('the approver sees the exam time the candidate entered, before approving it', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/written')
   await page.getByLabel('Candidate name').fill('Extra Time')
   await page.getByLabel('Exam duration (minutes)').fill('360')
   await page.getByLabel(/Compensatory time/).fill('60')

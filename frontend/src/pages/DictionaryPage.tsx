@@ -6,7 +6,7 @@ import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, Hash, inputCls, Lo
 import { announce, applySettings } from '../lib/a11y'
 import { api } from '../lib/api'
 import { normaliseTerm, termError } from '../lib/rules'
-import type { AuditEntry, DictTerm, ExamSession, McpStatus } from '../lib/types'
+import type { AuditEntry, DictTerm, ExamSession, ExamSummary, McpStatus } from '../lib/types'
 
 const SOURCE_LABEL: Record<DictTerm['source'], string> = { syllabus: 'Syllabus', wispr_mcp: 'Wispr MCP', invigilator: 'Invigilator' }
 
@@ -14,6 +14,8 @@ export function DictionaryPage() {
   const { sid = '' } = useParams()
   const [session, setSession] = useState<ExamSession | null>(null)
   const [terms, setTerms] = useState<DictTerm[]>([])
+  const [paper, setPaper] = useState<ExamSummary>()
+  const [hasList, setHasList] = useState(true) // language and MCQ papers have none
   const [mcp, setMcp] = useState<McpStatus | null>(null)
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -25,8 +27,9 @@ export function DictionaryPage() {
       applySettings(s.settings)
       setSession(s)
       if (s.status === 'setup') {
-        setTerms(await api<DictTerm[]>(`/sessions/${sid}/dictionary/candidates`))
-        api<McpStatus>('/integrations/wispr-mcp/status').then(setMcp, (e: Error) => setMcp({ state: 'ERROR', detail: e.message }))
+        const [candidates, papers] = await Promise.all([api<DictTerm[]>(`/sessions/${sid}/dictionary/candidates`), api<ExamSummary[]>('/exams')])
+        setTerms(candidates); setHasList(candidates.length > 0); setPaper(papers.find((x) => x.exam_id === s.exam_id))
+        if (candidates.length) api<McpStatus>('/integrations/wispr-mcp/status').then(setMcp, (e: Error) => setMcp({ state: 'ERROR', detail: e.message }))
       } else {
         setAudit(await api<AuditEntry[]>(`/sessions/${sid}/audit`))
       }
@@ -39,17 +42,17 @@ export function DictionaryPage() {
   if (session.status !== 'setup') return <Frozen session={session} entry={audit[0]} />
 
   return (
-    <Review sid={sid} session={session} terms={terms} setTerms={setTerms} mcp={mcp}
+    <Review sid={sid} session={session} paper={paper} hasList={hasList} terms={terms} setTerms={setTerms} mcp={mcp}
       onFrozen={async (s) => { setSession(s); setAudit(await api<AuditEntry[]>(`/sessions/${sid}/audit`)) }} />
   )
 }
 
 interface ReviewProps {
-  sid: string; session: ExamSession; terms: DictTerm[]; mcp: McpStatus | null
+  sid: string; session: ExamSession; paper?: ExamSummary; hasList: boolean; terms: DictTerm[]; mcp: McpStatus | null
   setTerms: React.Dispatch<React.SetStateAction<DictTerm[]>>; onFrozen: (s: ExamSession) => void
 }
 
-function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
+function Review({ sid, session, paper, hasList, terms, setTerms, mcp, onFrozen }: ReviewProps) {
   const [newTerm, setNewTerm] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
   const [query, setQuery] = useState('glossary')
@@ -91,7 +94,7 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
     setFreezing(true); setFreezeError(null)
     try {
       const s = await api<ExamSession>(`/sessions/${sid}/dictionary/freeze`, { body: { terms, invigilator_passcode: passcode } })
-      announce(`Dictionary frozen with ${s.dictionary?.length} terms. Audit entry 1 signed.`)
+      announce(`${hasList ? `Dictionary frozen with ${s.dictionary?.length} terms` : 'Exam approved'}. Audit entry 1 signed.`)
       onFrozen(s)
     } catch (err) {
       setFreezeError((err as Error).message); announce(`Error: ${(err as Error).message}`)
@@ -101,11 +104,15 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <h1 className="text-2xl font-bold">Approved dictionary</h1>
+        <h1 className="text-2xl font-bold">{hasList ? 'Approved dictionary' : 'Exam approval'}</h1>
         <Steps current={2} />
-        <p className="text-muted">{session.candidate_name}, {session.exam_id}. Only single domain terms are allowed: no sentences, definitions or formulas. These terms help speech recognition spell technical words; they never supply answers.</p>
+        {!hasList && <p className="text-muted">{session.candidate_name}, {session.exam_id}. {paper?.language_paper
+          ? 'This is a language paper: spell check, auto-correct, suggestions, word hints and AI commands stay off during the exam. On a phone, tablet or Mac, also switch off predictive text in the keyboard settings, because a web page can only ask for that.'
+          : 'The student only chooses options in this paper, so it needs no word list.'}</p>}
+        {hasList && <p className="text-muted">{session.candidate_name}, {session.exam_id}. Only single domain terms are allowed: no sentences, definitions or formulas. These terms help speech recognition spell technical words; they never supply answers.</p>}
       </div>
 
+      {hasList && <>
       <Section id="mcp" title="Wispr Flow MCP glossary (optional, pre-exam only)">
         {!mcp ? <Loading label="Checking Wispr Flow MCP connection…" /> : mcp.state === 'CONNECTED' ? (
           <>
@@ -153,7 +160,9 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
         )}
       </Section>
 
-      <Section id="freeze" title="Invigilator approval" description="Freezing is permanent for this session. The final list and the exam time become Audit Entry #1 of the signed chain.">
+      </>}
+
+      <Section id="freeze" title="Invigilator approval" description={`${hasList ? 'Freezing is permanent for this session. The final list and the exam time become' : 'Approval is permanent for this session. The exam time becomes'} Audit Entry #1 of the signed chain.`}>
         <form onSubmit={freeze} className="space-y-3">
           <p>Check the exam time entered during setup: <strong>{session.total_minutes} minutes</strong> ({session.duration_minutes} + {session.total_minutes - session.duration_minutes} compensatory).</p>
           <Field label="Approval passcode" htmlFor="passcode" hint="Not the dashboard passcode: the candidate can read what is typed on this screen.">
@@ -161,8 +170,8 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
               value={passcode} onChange={(e) => setPasscode(e.target.value)} aria-describedby="passcode-hint" />
           </Field>
           {freezeError && <ErrorBanner message={freezeError} />}
-          <button type="submit" className={btnPrimary} disabled={freezing || terms.length === 0 || !passcode}>
-            <Lock aria-hidden className="size-4" />{freezing ? 'Signing and freezing…' : `Approve & freeze ${terms.length} terms`}
+          <button type="submit" className={btnPrimary} disabled={freezing || (hasList && terms.length === 0) || !passcode}>
+            <Lock aria-hidden className="size-4" />{freezing ? 'Signing…' : hasList ? `Approve & freeze ${terms.length} terms` : 'Approve exam'}
           </button>
         </form>
       </Section>
@@ -171,14 +180,15 @@ function Review({ sid, session, terms, setTerms, mcp, onFrozen }: ReviewProps) {
 }
 
 function Frozen({ session, entry }: { session: ExamSession; entry?: AuditEntry }) {
+  const hasList = !!session.dictionary?.length
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <h1 className="text-2xl font-bold">Dictionary frozen</h1>
+        <h1 className="text-2xl font-bold">{hasList ? 'Dictionary frozen' : 'Exam approved'}</h1>
         <Steps current={3} />
       </div>
       <Notice tone="ok">
-        <p><Badge tone="ok">VERIFIED</Badge> <span className="ml-2">{session.dictionary?.length} terms approved by the invigilator and committed as Audit Entry #1.</span></p>
+        <p><Badge tone="ok">VERIFIED</Badge> <span className="ml-2">{hasList ? `${session.dictionary?.length} terms` : 'Exam time'} approved by the invigilator and committed as Audit Entry #1.</span></p>
       </Notice>
       <Section id="summary" title="Session">
         <dl className="grid gap-3 sm:grid-cols-2">
@@ -200,9 +210,9 @@ function Frozen({ session, entry }: { session: ExamSession; entry?: AuditEntry }
       ) : <Loading label="Loading audit entry…" />}
       <VoiceCheck sid={session.id} />
       <Link to={`/exam/${session.id}`} className={btnPrimary}>{session.status === 'frozen' ? 'Go to exam console' : 'Return to exam console'}</Link>
-      <Section id="frozen-terms" title="Frozen terms">
+      {hasList && <Section id="frozen-terms" title="Frozen terms">
         <p className="leading-relaxed">{session.dictionary?.map((t) => t.term).join(' · ')}</p>
-      </Section>
+      </Section>}
     </div>
   )
 }

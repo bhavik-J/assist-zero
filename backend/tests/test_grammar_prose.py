@@ -19,6 +19,10 @@ from app.integrity import IntegrityViolation
     ("Open quotes, where are you going question? Mark. Close quotes she asked full stop.", "“where are you going?” she asked."),
     ("Open inverted commerce, help me close inverted commerce, he shouted exclamation mark.", "“help me” he shouted!"),
     ("He was tired. Comma, but he kept walking.", "He was tired, but he kept walking."),
+    ("It was a well-hyphen-known story dash, everyone knew it full stop.", "It was a well-known story – everyone knew it."),
+    ("The dog apostrophe S-tail was long full-stop.", "The dog's tail was long."),
+    ("Capital Letter, the next morning capital letter, Ravi went to Capital Letter Deli full stop.", "The next morning Ravi went to Deli."),
+    ("Capital R. Ravi went to Capital D. Delhi full stop.", "Ravi went to Delhi."),
 ])
 def test_marks_are_commands_never_words(said, written):
     assert essay_text(said) == written

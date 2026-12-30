@@ -1,35 +1,44 @@
-/** What the student is dictating into. `sentenceStart`: the next word begins a sentence of the answer. */
-export interface SpeechContext { kind: 'prose' | 'math' | 'code'; sentenceStart: boolean }
+/** What the words are for. "prose": an answer in a normal subject. "plain": only the words, for commands and for language
+ *  papers, where every mark must come from the student. `sentenceStart`: the next word begins a sentence of the answer. */
+export interface SpeechContext { kind: 'prose' | 'plain' | 'math' | 'code'; sentenceStart: boolean }
 
 /** Commands keep their words: only dictated code has its mishearings read as code. */
-export function speechContext(mode: 'DICTATE' | 'COMMAND', questionType: string | undefined, answer: string): SpeechContext {
+export function speechContext(mode: 'DICTATE' | 'COMMAND', questionType: string | undefined, answer: string, languagePaper = false): SpeechContext {
   const dictated = mode === 'DICTATE'
-  return { kind: questionType === 'math' || (questionType === 'code' && dictated) ? questionType : 'prose', sentenceStart: dictated && /(^|[.?!\n])\s*$/.test(answer) }
+  const kind = questionType === 'math' || (questionType === 'code' && dictated) ? questionType
+    : dictated && !languagePaper && questionType !== 'mcq' ? 'prose' : 'plain'
+  return { kind, sentenceStart: kind === 'prose' && /(^|[.?!\n])\s*$/.test(answer) }
 }
 
-/** tinyasr writes like a typist: it adds commas and capitals nobody dictated, and turns "2 x" into "2x". The exam's
- *  grammars expect the words as spoken, so this undoes it. Words stay as they were heard, except for the mishearings in dictated code listed at `code` below. */
+/** tinyasr writes like a typist: it adds punctuation and capitals nobody dictated, and turns "2 x" into "2x". Prose in a
+ *  normal subject keeps that, everything else gets the words as spoken. Words stay as they were heard, except for the
+ *  mishearings in dictated code listed at `code` below. */
 export function tidy(heard: string, { kind, sentenceStart }: SpeechContext, terms: string[]): string {
   const text = heard.replace(/(\d),(?=\d{3}\b)/g, '$1') // 1,000 -> 1000
-  if (kind !== 'prose') return (kind === 'math' ? math : code)(plain(text.replace(SYMBOL, (s) => ` ${SPOKEN[s]} `).replace(MINUS, ' minus ')).toLowerCase())
+  if (kind === 'math' || kind === 'code') return (kind === 'math' ? math : code)(plain(text.replace(SYMBOL, (s) => ` ${SPOKEN[s]} `).replace(MINUS, ' minus ')).toLowerCase())
 
-  const words: string[] = []
-  let engineStart = true // tinyasr begins a sentence here
-  for (const raw of text.split(/\s+/).filter(Boolean)) {
-    const word = plain(raw)
-    const starts = words.length ? SENTENCE_END.test(words.join(' ')) : sentenceStart
-    // Mid-sentence capitals are names and stay; one that only opens tinyasr's own sentence goes.
-    if (word) words.push(engineStart && !starts && !/^(I\b|\S*\p{Lu}\S*\p{Lu})/u.test(word) ? word[0].toLowerCase() + word.slice(1) : word)
-    engineStart = /[.?!…]$/.test(raw)
-  }
+  const prose = text.replace(/\.{2,}|…/g, '').trim() // "..." only means tinyasr is not sure that a sentence ended
+  const words = kind === 'plain' ? plainWords(text) : sentenceStart ? prose : lowerFirst(prose)
   // The approved list decides how its terms are written, apart from the capital that begins a sentence.
   return terms.reduce((s, term) => s.replace(new RegExp(`(?<![\\p{L}\\d])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'giu'), (found, at: number) => {
-    const starts = at ? SENTENCE_END.test(s.slice(0, at).trimEnd()) : sentenceStart
+    const starts = at ? SENTENCE_END.test(s.slice(0, at)) : sentenceStart
     return starts && found[0] !== found[0].toLowerCase() ? term[0].toUpperCase() + term.slice(1) : term
-  }), words.join(' '))
+  }), words)
 }
 
-const SENTENCE_END = /(?:full stop|question mark|exclamation mark|new paragraph|new line)$/i
+/** Without a capital that only opens a sentence. "I" and abbreviations keep theirs. */
+const lowerFirst = (s: string) => /^(I\b|\S*\p{Lu}\S*\p{Lu})/u.test(s) ? s : s.slice(0, 1).toLowerCase() + s.slice(1)
+
+function plainWords(text: string): string {
+  let opens = true // tinyasr begins a sentence here; other capitals are names and stay
+  return text.split(/\s+/).map((raw) => {
+    const word = opens ? lowerFirst(plain(raw)) : plain(raw)
+    opens = /[.?!…]$/.test(raw)
+    return word
+  }).filter(Boolean).join(' ')
+}
+
+const SENTENCE_END = /(?:[.?!]|full stop|question mark|exclamation mark|(?:new|next) (?:paragraph|line))\W*$/i
 const SPOKEN: Record<string, string> = { '+': 'plus', '=': 'equals', '%': 'percent' }
 const SYMBOL = /[+=%]/g
 const MINUS = /(?<=\b[a-z\d])\s?[-−]\s?(?=[a-z\d]\b)/gi

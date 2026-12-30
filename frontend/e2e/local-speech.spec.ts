@@ -24,6 +24,29 @@ test('dictation is recognised on this device: no speech service is asked', async
   })
 })
 
+const say = async (page: Page, key: 'KeyD' | 'KeyK', ms: number) => {
+  await expect(page.getByText('On this device', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await page.keyboard.down('Control'); await page.keyboard.down('Shift'); await page.keyboard.down(key)
+  await page.waitForTimeout(ms)
+  await page.keyboard.up(key); await page.keyboard.up('Shift'); await page.keyboard.up('Control')
+}
+
+test('MCQ: "My answer is option C" is recognised on this device', async () => {
+  await withMicrophone('option-c.wav', async (page) => {
+    await startExam(page, 'Ananya Rao', 'on this device', 'MCQ')
+    await say(page, 'KeyK', 2600)
+    await expect(page.getByRole('radio', { name: 'C. order of n', exact: true })).toBeChecked({ timeout: 15_000 })
+  })
+})
+
+test('English paper: a word spelled with "R for rabbit, E for egg, ..." is recognised on this device', async () => {
+  await withMicrophone('spell-receive.wav', async (page) => {
+    await startExam(page, 'Ananya Rao', 'on this device', 'English')
+    await say(page, 'KeyD', 10_500)
+    await expect(page.locator('#ans-Q1')).toHaveValue('receive', { timeout: 15_000 })
+  })
+})
+
 test("the preview speaks with the app's own voice, once the setup page has fetched it", async ({ page }) => {
   await page.addInitScript(() => { // what reaches the loudspeaker
     const w = window as unknown as { played: { seconds: number; loudest: number }[] }
@@ -34,7 +57,7 @@ test("the preview speaks with the app's own voice, once the setup page has fetch
       return start.apply(this, args)
     }
   })
-  await page.goto('/')
+  await page.goto('/written')
   await expect(page.getByText('Speech is ready on this device.', { exact: false }).first()).toBeVisible({ timeout: 40_000 })
   await page.getByRole('button', { name: 'Preview' }).click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { played: unknown[] }).played.length), { timeout: 10_000 }).toBeGreaterThan(0)

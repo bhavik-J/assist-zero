@@ -8,25 +8,29 @@ export { PASSCODE }
 /** Without the speech files the app moves on to Wispr Flow, which these tests mock. local-speech.spec.ts keeps them. */
 const noLocalSpeech = (page: Page) => page.route((url) => url.pathname.startsWith('/speech/'), (r) => r.abort())
 
-/** Candidate setup through the UI up to a frozen dictionary. Returns the exam session id. */
-export async function setupFrozen(page: Page, name = 'Ananya Rao', speech: 'mocked' | 'on this device' = 'mocked'): Promise<string> {
+type Speech = 'mocked' | 'on this device'
+type Paper = 'normal subject' | 'English' | 'MCQ'
+
+/** Candidate setup through the UI up to the invigilator's approval. Returns the exam session id. */
+export async function setupFrozen(page: Page, name = 'Ananya Rao', speech: Speech = 'mocked', paper: Paper = 'normal subject'): Promise<string> {
   if (speech === 'mocked') await noLocalSpeech(page)
-  await page.goto('/')
+  await page.goto(paper === 'MCQ' ? '/mcq' : '/written')
+  if (paper === 'English') await page.locator('#exam-id').selectOption('ENGLISH-SAMPLE-2026')
   await page.getByLabel('Candidate name').fill(name)
   await page.getByRole('button', { name: /continue to dictionary/i }).click()
   await page.waitForURL(/\/setup\/.+\/dictionary/)
   const sid = page.url().split('/').at(-2)!
   await page.getByLabel('Approval passcode').fill(APPROVAL)
-  await page.getByRole('button', { name: /approve & freeze/i }).click()
-  await expect(page.getByRole('heading', { name: 'Dictionary frozen' })).toBeVisible()
+  await page.getByRole('button', { name: /^approve/i }).click()
+  await expect(page.getByRole('heading', { name: /^(Dictionary frozen|Exam approved)$/ })).toBeVisible()
   return sid
 }
 
-export async function startExam(page: Page, name?: string, speech?: 'mocked' | 'on this device'): Promise<string> {
-  const sid = await setupFrozen(page, name, speech)
+export async function startExam(page: Page, name?: string, speech?: Speech, paper?: Paper): Promise<string> {
+  const sid = await setupFrozen(page, name, speech, paper)
   await page.getByRole('link', { name: 'Go to exam console' }).click()
   await page.getByRole('button', { name: 'Start exam' }).click()
-  await expect(page.getByText('Question 1 · Essay')).toBeVisible()
+  await expect(page.getByText(/^Question 1 · (Essay|Multiple choice)/)).toBeVisible()
   await expect(page.getByText('CONNECTING', { exact: true })).toBeHidden({ timeout: 20_000 })  // voice ignores the keys until then
   return sid
 }
@@ -40,6 +44,27 @@ export async function press(page: Page, letter: 'D' | 'K', transcript: string) {
 export async function hold(page: Page, letter: 'D' | 'K', transcript: string) {
   await press(page, letter, transcript)
   await page.waitForTimeout(1100)
+  await page.keyboard.up(`Key${letter}`); await page.keyboard.up('Shift'); await page.keyboard.up('Control')
+}
+
+/** MOCKED browser recogniser, for language papers: they never use Wispr Flow. Call before startExam, then use holdInBrowser. */
+export const fakeBrowserSpeech = (page: Page) => page.addInitScript(() => {
+  class Fake {
+    onstart?: () => void; onend?: () => void; onresult?: (e: unknown) => void
+    start() { setTimeout(() => this.onstart?.()) }
+    stop() {
+      this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: (window as unknown as { heard: string }).heard }], { isFinal: true })] })
+      setTimeout(() => this.onend?.())
+    }
+    abort() {}
+  }
+  Object.assign(window, { SpeechRecognition: Fake, webkitSpeechRecognition: Fake, heard: '' })
+})
+
+export async function holdInBrowser(page: Page, letter: 'D' | 'K', transcript: string) {
+  await page.evaluate((heard) => { Object.assign(window, { heard }) }, transcript)
+  await press(page, letter, '')
+  await page.waitForTimeout(200)
   await page.keyboard.up(`Key${letter}`); await page.keyboard.up('Shift'); await page.keyboard.up('Control')
 }
 

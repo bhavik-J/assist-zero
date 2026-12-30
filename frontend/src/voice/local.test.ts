@@ -16,7 +16,7 @@ function setup(answer: FromAsr | null = { type: 'final', text: 'Paging avoids, f
 it('streams the microphone to the recogniser and returns the words as spoken', async () => {
   const t = setup()
   const partial = vi.fn()
-  await t.provider.start({ onPartial: partial, context: { kind: 'prose', sentenceStart: false } })
+  await t.provider.start({ onPartial: partial, context: { kind: 'plain', sentenceStart: false } })
   t.speak(16000); t.speak(8000)
   t.worker.onmessage?.({ data: { type: 'partial', text: 'Paging' } })
   expect(partial).toHaveBeenCalledWith('Paging')

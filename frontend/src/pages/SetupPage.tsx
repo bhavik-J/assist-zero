@@ -11,7 +11,28 @@ import { DEFAULT_SETTINGS, type AccessibilitySettings, type ExamSession, type Ex
 
 const ALERTS: [TimeAlert, string][] = [['50%', '50% time left'], ['25%', '25% time left'], ['10m', '10 minutes left'], ['5m', '5 minutes left']]
 
-export function SetupPage() {
+const HERO = {
+  written: {
+    title: 'Sit a written exam by voice. Prove the AI never helped.',
+    text: "Blind candidates depend on human scribes who mishear technical terms, can't write equations or code, and leave no record of who wrote what.",
+    cards: [
+      ['DICTATE', 'ok', 'Your words, verbatim', 'Speech becomes the answer. Spoken maths becomes typeset LaTeX, spoken code becomes Python. No AI involved.'],
+      ['COMMAND', 'warn', 'Voice navigation', '“Go to question 3”, “replace X with Y”. AI may only press one of six fixed buttons. It cannot add a word.'],
+      ['PROOF', 'ok', 'Signed audit trail', 'Every action is hash-chained and Ed25519-signed. The invigilator verifies the whole exam in one click.'],
+    ],
+  },
+  mcq: {
+    title: 'Answer an MCQ exam by voice. Prove the AI never helped.',
+    text: 'Blind candidates depend on a scribe to mark the right option, and cannot check it themselves.',
+    cards: [
+      ['SAY IT', 'ok', 'Choose by voice', '“Option B”, “clear my answer”, “next question”. Keyboard and touch work too. No AI involved.'],
+      ['HEAR IT', 'ok', 'Every choice is read back', '“Option B chosen: 62.” The student always knows what is marked.'],
+      ['PROOF', 'ok', 'Signed audit trail', 'Every choice and every change is hash-chained and Ed25519-signed. Requests for help are refused and logged.'],
+    ],
+  },
+} as const
+
+export function SetupPage({ kind }: { kind: 'written' | 'mcq' }) {
   const nav = useNavigate()
   const [exams, setExams] = useState<ExamSummary[] | null>(null)
   const [profiles, setProfiles] = useState<SimulatedProfile[]>([])
@@ -31,10 +52,14 @@ export function SetupPage() {
   function load() {
     setLoadError(null)
     Promise.all([api<ExamSummary[]>('/exams'), api<{ profiles: SimulatedProfile[] }>('/profiles/simulated')])
-      .then(([e, p]) => { setExams(e); setProfiles(p.profiles); setExamId(e[0]?.exam_id ?? ''); setDuration(e[0]?.duration_minutes ?? 60) })
+      .then(([all, p]) => {
+        const e = all.filter((x) => (x.kind ?? 'written') === kind)
+        if (!e.length) throw new Error('This server has no papers for this kind of exam yet.')
+        setExams(e); setProfiles(p.profiles); setExamId(e[0].exam_id); setDuration(e[0].duration_minutes)
+      })
       .catch((e: Error) => setLoadError(e.message))
   }
-  useEffect(load, [])
+  useEffect(load, [kind])
   useEffect(() => applySettings(s), [s])
 
   const exam = exams?.find((e) => e.exam_id === examId)
@@ -73,11 +98,11 @@ export function SetupPage() {
   }
 
   // Same request as the form, pre-filled from the first simulated profile: one click from landing to the exam flow.
-  function startDemo() {
+  function startDemo(paper: ExamSummary) {
     const p = profiles[0]
     if (!p) return
-    void create('demo', { candidate_name: p.candidate_name, udid: p.udid, udid_simulated: true, exam_id: examId,
-      duration_minutes: duration,
+    void create('demo', { candidate_name: p.candidate_name, udid: p.udid, udid_simulated: true, exam_id: paper.exam_id,
+      duration_minutes: paper.duration_minutes,
       compensatory_minutes_per_hour: p.approved_accommodations.compensatory_minutes_per_hour, settings: s })
   }
 
@@ -85,19 +110,16 @@ export function SetupPage() {
   if (!exams) return <Loading label="Loading examinations…" />
 
   const demo = profiles[0]
+  const hero = HERO[kind]
   return (
     <div className="space-y-8">
     <section aria-labelledby="hero-title" className="space-y-5 rounded-lg border border-line bg-surface p-6">
       <div className="space-y-2">
-        <h1 id="hero-title" className="text-3xl font-bold leading-tight">Sit a written exam by voice. Prove the AI never helped.</h1>
-        <p className="max-w-3xl text-muted">Blind candidates depend on human scribes who mishear technical terms, can't write equations or code, and leave no record of who wrote what.</p>
+        <h1 id="hero-title" className="text-3xl font-bold leading-tight">{hero.title}</h1>
+        <p className="max-w-3xl text-muted">{hero.text}</p>
       </div>
       <ol className="grid gap-3 sm:grid-cols-3" aria-label="How Assist Zero works">
-        {([
-          ['DICTATE', 'ok', 'Your words, verbatim', 'Speech becomes the answer. Spoken maths becomes typeset LaTeX, spoken code becomes Python. No AI involved.'],
-          ['COMMAND', 'warn', 'Voice navigation', '“Go to question 3”, “replace X with Y”. AI may only press one of six fixed buttons. It cannot add a word.'],
-          ['PROOF', 'ok', 'Signed audit trail', 'Every action is hash-chained and Ed25519-signed. The invigilator verifies the whole exam in one click.'],
-        ] as const).map(([k, tone, title, text]) => (
+        {hero.cards.map(([k, tone, title, text]) => (
           <li key={k} className="rounded-md border border-line bg-bg p-4">
             <Badge tone={tone}>{k}</Badge>
             <p className="mt-2 font-semibold">{title}</p>
@@ -106,12 +128,14 @@ export function SetupPage() {
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <button type="button" className={`${btnPrimary} px-5 py-3 text-lg`} onClick={startDemo} disabled={!demo || !!submitting}>
-          {submitting === 'demo' ? 'Creating demo session…' : 'Start demo exam'}<ArrowRight aria-hidden className="size-5" />
-        </button>
-        <p className="text-sm text-muted">{demo ? `As ${demo.candidate_name} (simulated profile), sample GATE CS paper. ` : ''}Or <a href="#setup-title" className="underline">set up a candidate</a> below.</p>
+        {exams.map((x, i) => (
+          <button key={x.exam_id} type="button" className={`${i ? btnSecondary : btnPrimary} px-5 py-3 text-lg`} onClick={() => startDemo(x)} disabled={!demo || !!submitting}>
+            {submitting === 'demo' ? 'Creating demo session…' : x.language_paper ? `Start ${x.subject} demo` : 'Start demo exam'}<ArrowRight aria-hidden className="size-5" />
+          </button>
+        ))}
+        <p className="text-sm text-muted">{demo ? `As ${demo.candidate_name} (simulated profile), with a sample paper. ` : ''}Or <a href="#setup-title" className="underline">set up a candidate</a> below.</p>
       </div>
-      {submitError?.from === 'demo' && <ErrorBanner message={submitError.message} onRetry={startDemo} />}
+      {submitError?.from === 'demo' && <ErrorBanner message={submitError.message} />}
       <SpeechReady voice={!s.screen_reader_mode} />
     </section>
 
@@ -147,8 +171,8 @@ export function SetupPage() {
       <Section id="exam" title="Examination">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Examination" htmlFor="exam-id">
-            <select id="exam-id" className={inputCls} value={examId} onChange={(e) => setExamId(e.target.value)}>
-              {exams.map((x) => <option key={x.exam_id} value={x.exam_id}>{x.exam_id}</option>)}
+            <select id="exam-id" className={inputCls} value={examId} onChange={(e) => { setExamId(e.target.value); setDuration(exams.find((x) => x.exam_id === e.target.value)!.duration_minutes) }}>
+              {exams.map((x) => <option key={x.exam_id} value={x.exam_id}>{x.title}</option>)}
             </select>
           </Field>
           <Field label="Subject" htmlFor="subject">
@@ -161,6 +185,13 @@ export function SetupPage() {
             <input id="comp" type="number" className={inputCls} min={0} max={60} required value={comp} onChange={(e) => setComp(Number(e.target.value))} aria-describedby="comp-hint" />
           </Field>
         </div>
+        {kind === 'written' && (
+          <p aria-live="polite">
+            {exam?.language_paper
+              ? <><Badge tone="warn">LANGUAGE PAPER</Badge> Spell check, auto-correct, suggestions and word hints are off. Nothing is added that the student did not say, and the examiner sees which words the student spelled.</>
+              : <><Badge tone="ok">NORMAL SUBJECT</Badge> Spelling and punctuation are not marked, so the software may help with them.</>}
+          </p>
+        )}
         <p aria-live="polite" className="font-mono">Total time: <strong>{total} minutes</strong> ({duration} + {total - duration} compensatory)</p>
       </Section>
 

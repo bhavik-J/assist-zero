@@ -188,7 +188,7 @@ def _append(db: Session, s: ExamSession, q: dict, text: str, transcript: str, ro
     else:
         if mode != "PROMOTE":  # rough work became text when it was dictated
             text, spelled = compose(text, language_paper(s))
-        new = join_prose(old, text)
+        new = join_prose(old, text, language_paper(s))
     if len(new) > MAX_ANSWER:
         raise ActionError("This answer has reached the maximum length.")
     integrity(old, new, transcript, *spelled)
@@ -411,7 +411,7 @@ def _scratchpad(db: Session, s: ExamSession, q: dict, route: Route, transcript: 
     if action == "add":
         if not route.args["text"]:
             raise ActionError("Say what to add to the scratchpad.", 422)
-        a.scratchpad = join_prose(a.scratchpad, compose(route.args["text"], language_paper(s))[0])
+        a.scratchpad = join_prose(a.scratchpad, compose(route.args["text"], language_paper(s))[0], language_paper(s))
         payload["scratchpad_text"] = route.args["text"]  # private: redacted on the invigilator view
         speech = "Added to scratchpad."
     elif action == "read":

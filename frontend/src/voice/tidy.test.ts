@@ -4,6 +4,7 @@ import { speechContext, tidy } from './tidy'
 // Left: what tinyasr really wrote for recordings of the phrase on the right.
 const TERMS = ['deadlock', 'Dijkstra', 'TCP', 'UDP', 'SJF', 'big O', 'AVL tree', 'round robin']
 const prose = (heard: string, sentenceStart = false) => tidy(heard, { kind: 'prose', sentenceStart }, TERMS)
+const plain = (heard: string) => tidy(heard, { kind: 'plain', sentenceStart: false }, TERMS)
 const math = (heard: string) => tidy(heard, { kind: 'math', sentenceStart: true }, TERMS)
 const code = (heard: string) => tidy(heard, { kind: 'code', sentenceStart: true }, TERMS)
 
@@ -17,14 +18,25 @@ test.each([
   ['It takes 5% more memory.', 'it takes 5% more memory'],
   ['The path by dijkstra is short.', 'the path by Dijkstra is short'],
   ['It uses Round Robin scheduling.', 'it uses round robin scheduling'],
-])('prose: drops the punctuation and capitals tinyasr adds: %s', (heard, said) => { expect(prose(heard)).toBe(said) })
+  // spelled words reach the server as letters
+  ['Spell R-E-C-E-I-V-E.', 'spell R E C E I V E'],
+  ['Spell NEC ESS ARY.', 'spell NEC ESS ARY'],
+])('commands and language papers: only the words, without the punctuation and capitals tinyasr adds: %s', (heard, said) => { expect(plain(heard)).toBe(said) })
 
-test('prose: a capital stays only where the student starts a sentence', () => {
-  expect(prose('Paging avoids external fragmentation.', true)).toBe('Paging avoids external fragmentation')
-  expect(prose('It is a heap full stop. It is fast full stop.', true)).toBe('It is a heap full stop It is fast full stop')
-  expect(prose('It is a heap. It is fast.', true)).toBe('It is a heap it is fast')
-  expect(prose('Deadlock is bad full stop. Round Robin is fair.', true)).toBe('Deadlock is bad full stop Round robin is fair')
-  expect(prose('First, new paragraph. Second.', true)).toBe('First new paragraph Second')
+test.each([
+  ['Paging avoids external fragmentation.', 'Paging avoids external fragmentation.'],
+  ['The war ended in 1945, full stop next paragraph, the treaty came later full stop.', 'The war ended in 1945, full stop next paragraph, the treaty came later full stop.'],
+  ['There are 1,000 processes and 3 queues...', 'There are 1000 processes and 3 queues'],
+  ['It is a heap. It is fast, too.', 'It is a heap. It is fast, too.'],
+  ['The path by dijkstra is short.', 'The path by Dijkstra is short.'],
+  ['Round Robin is fair. Round Robin is simple.', 'Round robin is fair. Round robin is simple.'],
+])('normal subjects: the punctuation and capitals of tinyasr help and stay: %s', (heard, written) => { expect(prose(heard, true)).toBe(written) })
+
+test('normal subjects: no capital where the answer goes on in the middle of a sentence', () => {
+  expect(prose('Because it is fast.')).toBe('because it is fast.')
+  expect(prose('I think so.')).toBe('I think so.')
+  expect(prose('TCP is slower.')).toBe('TCP is slower.')
+  expect(prose('Deadlock is bad full stop. Round Robin is fair.')).toBe('deadlock is bad full stop. Round robin is fair.')
 })
 
 test.each([
@@ -51,10 +63,10 @@ test.each([
   ['New line intent equals 1.', 'new line intent equals 1'],
 ])('code: capitals go, and mishearings that cannot be code are read as code: %s', (heard, said) => { expect(code(heard)).toBe(said) })
 
-test('nothing heard stays nothing', () => { expect(prose('')).toBe(''); expect(math('...')).toBe('') })
+test('nothing heard stays nothing', () => { expect(prose('')).toBe(''); expect(plain('...')).toBe(''); expect(math('...')).toBe('') })
 
 test('only dictated code has its mishearings read as code: the words of a command are left alone', () => {
-  expect(speechContext('DICTATE', 'code', '')).toEqual({ kind: 'code', sentenceStart: true })
+  expect(speechContext('DICTATE', 'code', '').kind).toBe('code')
   const command = speechContext('COMMAND', 'code', '')
   expect(tidy('Write open paren and close paren.', command, TERMS)).toBe('write open paren and close paren')
   expect(tidy('Replace 2x with 3x.', speechContext('COMMAND', 'math', ''), TERMS)).toBe('replace 2 x with 3 x') // as the answer has it
@@ -64,4 +76,10 @@ test('a sentence starts in an empty answer, after its end, or on a new line', ()
   const starts = (answer: string) => speechContext('DICTATE', 'essay', answer).sentenceStart
   expect([starts(''), starts('It is a heap. '), starts('Why?\n'), starts('It is a'), starts('It is a heap,')]).toEqual([true, true, true, false, false])
   expect(speechContext('COMMAND', 'essay', '').sentenceStart).toBe(false)
+})
+
+test('only dictated prose in a normal subject is helped with punctuation', () => {
+  const kind = (...args: Parameters<typeof speechContext>) => speechContext(...args).kind
+  expect([kind('DICTATE', 'essay', ''), kind('DICTATE', 'data', '')]).toEqual(['prose', 'prose'])
+  expect([kind('DICTATE', 'essay', '', true), kind('COMMAND', 'essay', ''), kind('DICTATE', 'mcq', '')]).toEqual(['plain', 'plain', 'plain'])
 })

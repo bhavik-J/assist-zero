@@ -84,9 +84,16 @@ def test_rough_work_moves_into_the_answer_unchanged(client, exam):
 def test_normal_subjects_are_helped(client, started):
     r = say(client, started, "dictate", "Q1", "The war ended in 1945, full stop next paragraph, the treaty came later.")
     assert r["answer"]["content"] == "The war ended in 1945.\n\nThe treaty came later." and r["speech"] == "Added."
+    r = say(client, started, "dictate", "Q1", "comma but nobody read it.")  # corrects the full stop the software had added
+    assert r["answer"]["content"].endswith("The treaty came later, but nobody read it.")
     with SessionLocal() as db:
         page = pdf.answer_script_html(db, db.get(ExamSession, started))
     assert "Underlined words" not in page and "Normal subject" in page
+
+
+def test_in_a_language_paper_no_mark_is_corrected(client, exam):
+    say(client, exam, "dictate", "Q1", "he left full stop")
+    assert say(client, exam, "dictate", "Q1", "comma")["answer"]["content"] == "he left.,"
 
 
 # ---------------------------------------------------------------- commands for both kinds of paper

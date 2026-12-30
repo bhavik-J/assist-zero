@@ -5,7 +5,7 @@ import re
 
 from .integrity import IntegrityViolation
 
-# \0: no space here. \1: the next word starts a sentence.
+# \0: no space here. \1: the next word starts a sentence. \2: the candidate asked for a capital here.
 MARKS = [
     (r"(?:next|new) paragraph", "\0\n\n\0\1"),
     (r"(?:next|new) line", "\0\n\0\1"),
@@ -21,7 +21,7 @@ MARKS = [
     (r"close (?:inverted comm(?:as?|erce)|quotes?|quotation marks?)", "\0” "),
     (r"hyphen", "\0-\0"),
     (r"dash", " – "),
-    (r"apostrophe(?= (?:s|t|re|ve|ll|d|m)\b)", "\0'\0"),
+    (r"apostrophe (?P<ending>s|t|re|ve|ll|d|m)\b", "\0'"),
     (r"apostrophe", "\0' "),
 ]
 _GAP = r"[\s,.;:?!…-]+"  # recognition may punctuate inside a phrase: "question? Mark"
@@ -29,10 +29,10 @@ _PHRASES = "|".join(f"(?P<m{i}>{p.replace(' ', _GAP)})" for i, (p, _) in enumera
 # Nobody commands "the colon" or "a new line", so there the words are meant. "a full stop" stays a command: recognition
 # splits names ("Priya" -> "Pri a"). "word comma" writes the word.
 _ARTICLE = r"\b(?:[Tt]he|[Tt]his|[Ee]ach|[Ee]very)(?:\s+word)?\s+|\b[Aa]\s+(?=new\s)"
-_MARK = re.compile(rf"(?P<lead>[\s,.;:?!…]*)(?:(?P<article>{_ARTICLE})|\b(?P<word>[Ww]ord){_GAP})?"
-                   rf"(?P<phrase>(?i:\b(?:{_PHRASES})\b))(?P<trail>[,.;:?!…]*)")
-MARKS_ONLY = re.compile(rf"(?i:(?:(?:{re.sub(r'[?]P<m[0-9]+>', '?:', _PHRASES)})(?:{_GAP}|$))+)")
-_CAPITAL = re.compile(r"(?i)\bcapital (?:letter (?=\w)|(\w) (?=\1))")
+_MARK = re.compile(rf"(?P<lead>[\s,.;:?!…-]*)(?:(?P<article>{_ARTICLE})|\b(?P<word>[Ww]ord){_GAP})?"
+                   rf"(?P<phrase>(?i:\b(?:{_PHRASES})\b))(?P<trail>[,.;:?!…-]*)")
+MARKS_ONLY = re.compile(rf"(?i:(?:(?:{re.sub(r'[?]P<[a-z0-9]+>', '?:', _PHRASES)})(?:{_GAP}|$))+)")
+_CAPITAL = re.compile(rf"(?i)\bcapital(?: letter{_GAP}(?=\w)| (\w){_GAP}(?=\1))")
 
 
 def _write(m: re.Match) -> str:
@@ -40,7 +40,8 @@ def _write(m: re.Match) -> str:
         return m[0]
     if m["word"]:
         return m["lead"] + m["phrase"] + m["trail"]
-    return next(mark for i, (_, mark) in enumerate(MARKS) if m[f"m{i}"])
+    mark = next(mark for i, (_, mark) in enumerate(MARKS) if m[f"m{i}"])
+    return f"{mark}{m['ending'].lower()} " if m["ending"] else mark
 
 
 def _strict_case(m: re.Match) -> str:
@@ -51,16 +52,18 @@ def _strict_case(m: re.Match) -> str:
 
 
 def essay_text(transcript: str, strict: bool = False) -> str:
-    t = _MARK.sub(_write, transcript)
+    t = _CAPITAL.sub("\2", _MARK.sub(_write, transcript))
     if strict:
-        t = re.sub(r"(\x02?)\b(\w[\w'’]*)", _strict_case, _CAPITAL.sub("\2", t))
+        t = re.sub(r"(\x02?)\b(\w[\w'’]*)", _strict_case, t)
     else:
-        t = re.sub(r"\x01([ \t\0\n]*)(\w)", lambda m: m[1] + m[2].upper(), t)
+        t = re.sub(r"(?:\x01([ \t\0\n]*)\x02?|\x02)(\w)", lambda m: (m[1] or "") + m[2].upper(), t)
     t = re.sub(r"[ \t]*\0[ \t]*", "", re.sub(r"[\x01\x02]", "", t))
     return re.sub(r" {2,}", " ", t).strip(" ")
 
 
-def join_prose(existing: str, addition: str) -> str:
+def join_prose(existing: str, addition: str, strict: bool = False) -> str:
+    if not strict and addition[:1] in tuple(".,;:?!") and existing[-1:] in tuple(".,;:?!"):
+        existing = existing[:-1]  # the candidate's mark replaces the one the software had put there
     if not existing or existing.endswith(("\n", "(", "“", "-")) or addition[:1] in ".,?!;:)”-\n":
         return existing + addition
     return existing + " " + addition
@@ -146,7 +149,7 @@ def compose(transcript: str, strict: bool = False) -> tuple[str, list[str]]:
             raise IntegrityViolation(UNCLEAR)
         return essay_text(transcript, strict), []
     after, more = compose(tail, strict)
-    return join_prose(join_prose(essay_text(head, strict), word), after), [word, *more]
+    return join_prose(join_prose(essay_text(head, strict), word, strict), after, strict), [word, *more]
 
 
 # ---------------------------------------------------------------- reading aloud exactly what is written

@@ -32,7 +32,9 @@ export interface ExamSession {
   created_at: string
 }
 
-export interface ExamSummary { exam_id: string; title: string; subject: string; duration_minutes: number; question_count: number }
+/** `language_paper`: spelling and punctuation are marked, so the software gives no help. Older servers send neither of the two. */
+export interface PaperKind { kind?: 'written' | 'mcq'; language_paper?: boolean }
+export interface ExamSummary extends PaperKind { exam_id: string; title: string; subject: string; duration_minutes: number; question_count: number }
 
 export interface SimulatedProfile {
   udid: string
@@ -54,15 +56,15 @@ export const DEFAULT_SETTINGS: AccessibilitySettings = {
   time_alerts: ['50%', '25%', '10m', '5m'],
 }
 
-export type QuestionType = 'essay' | 'math' | 'code' | 'data'
+export type QuestionType = 'essay' | 'math' | 'code' | 'data' | 'mcq'
 export interface ChartData {
   kind: 'bar'; title: string; x_label: string; y_label: string; y_max: number; series: { label: string; value: number }[]
 }
 export interface Question {
   id: string; number: number; type: QuestionType; marks: number; prompt: string; guidance?: string
-  language?: string; chart?: ChartData; audio_description?: string
+  language?: string; chart?: ChartData; audio_description?: string; options?: string[]
 }
-export interface ExamPaper {
+export interface ExamPaper extends PaperKind {
   exam_id: string; title: string; subject: string; questions: Question[]
   candidate_name: string; settings: AccessibilitySettings; total_minutes: number
 }
