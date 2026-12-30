@@ -97,7 +97,7 @@ flowchart TD
   * Display: contrast themes, font size and zoom.
   * Speech: screen-reader mode, and an adjustable read-back speech rate with a Preview button.
   * Blindfold mode (`Alt+Shift+B`) hides the screen while everything else keeps working.
-* **Speech stays on the student's device.** [tinyasr](https://github.com/dkaraush/tinyasr) recognises English in the browser, and the app has its own voice for reading back. Both are fetched once from our own site (about 53 MB) and kept, so the student's voice goes to no speech service. If that cannot run, Wispr Flow (with its key) or the browser's own recognition takes over.
+* **Speech stays on the student's device.** [tinyasr](https://github.com/dkaraush/tinyasr) recognises English in the browser, and the app has its own voice for reading back. Both are fetched once (about 53 MB) and kept, so the student's voice goes to no speech service. If that cannot run, Wispr Flow (with its key) or the browser's own recognition takes over.
 * **PDF documents.** An official answer script and an invigilator audit certificate, rendered by headless Chromium.
 * **Privacy.** No audio is ever recorded or stored. Speech is recognised on the device, and only the text is kept. Only the fallbacks (Wispr Flow, or the browser's recognition) send audio to another service, and the screen says when one is in use.
 
@@ -243,6 +243,7 @@ Every other setting is described in [`.env.example`](.env.example).
 * **Accuracy.** In a test with 192 computer-voice recordings of exam phrases, 78% came out exactly as if typed: maths 87%, commands 84%, essay sentences 69% and code 67%. Most misses are a single wrong word, such as "weight" for "wait". It has not been tested with real students yet, so try it with your own voice first.
 * **Speed.** On one processor core, words are in the answer about a second after the key is released, even after 40 seconds of speech.
 * **Browsers.** Chrome or Edge, Safari 16.4 or later, Firefox 113 or later. Others use the fallbacks.
+* **Downloads.** Hosted sites fetch the speech files from this public repository on GitHub, because 53 MB per new student would soon use up the free plans of Render (5 GB a month) and Netlify. If GitHub cannot be reached, the site's own copy is used. A local copy of the project always uses its own files.
 * **Licences.** The files and their licences are listed in [`frontend/public/speech/LICENSES.md`](frontend/public/speech/LICENSES.md). The voice needs eSpeak NG, which is GPL-3.0.
 
 ---

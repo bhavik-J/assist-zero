@@ -3,10 +3,10 @@ import { resolve } from 'node:path'
 import { chromium, expect, test, type Page } from '@playwright/test'
 import { startExam } from './helpers'
 
-async function withMicrophone(recording: string, use: (page: Page) => Promise<void>) {
+async function withMicrophone(recording: string, run: (page: Page) => Promise<void>) {
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
     `--use-file-for-fake-audio-capture=${resolve('e2e/fixtures', recording)}%noloop`] })
-  try { await use(await (await browser.newContext({ baseURL: test.info().project.use.baseURL, permissions: ['microphone'] })).newPage()) } finally { await browser.close() }
+  try { await run(await (await browser.newContext({ baseURL: test.info().project.use.baseURL, permissions: ['microphone'] })).newPage()) } finally { await browser.close() }
 }
 
 test('dictation is recognised on this device: no speech service is asked', async () => {

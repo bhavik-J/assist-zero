@@ -11,4 +11,5 @@ These files run speech recognition and the app's voice in the student's browser.
 
 The voice also uses the npm package `phonemizer`, which contains [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0).
 
-After changing a file here, raise the number in `STORE` in `src/voice/files.ts`, so browsers fetch it again.
+Hosted sites fetch these files from this repository on GitHub, and from their own copy if that fails. After changing a
+file here, update its fingerprint and the commit in `src/voice/files.ts`. A test checks the fingerprints.

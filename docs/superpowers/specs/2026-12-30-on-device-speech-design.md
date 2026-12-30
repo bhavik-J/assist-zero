@@ -9,7 +9,8 @@ voice to Google. Read-back uses whatever voice the browser has.
 
 ## What we build
 1. **Listening.** [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0, `en-ru-uk` model, about 36 MB with its
-   voice detector) runs in the browser. The setup page downloads it once from our own site and the browser keeps it.
+   voice detector) runs in the browser. The setup page downloads it once and the browser keeps it. Hosted sites fetch it
+   from our public GitHub repository (their free plans include only a few GB a month), or else from their own copy.
    The student's voice never leaves the device.
 2. **Hints.** The invigilator-approved word list goes to tinyasr as recognition hints, as it does for Wispr Flow.
 3. **Clean-up.** tinyasr adds commas, capitals and written forms ("2x", "dx") by itself. A clean-up step undoes that,
