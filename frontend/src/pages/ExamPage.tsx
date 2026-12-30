@@ -58,8 +58,8 @@ export function ExamPage() {
   const timers = useRef<Record<string, number>>({})
   const unsavedSince = useRef<Record<string, number>>({})
   const loadGen = useRef(0)
-  const live = useRef({ mode, current, busy, paper, status })
-  useLayoutEffect(() => { live.current = { mode, current, busy, paper, status } })
+  const live = useRef({ mode, current, busy, paper, status, drafts })
+  useLayoutEffect(() => { live.current = { mode, current, busy, paper, status, drafts } })
   const lastSave = useRef<Record<string, Promise<unknown>>>({})
   const saveRef = useRef<(qid: string) => Promise<unknown>>(async () => null)
 
@@ -182,7 +182,8 @@ export function ExamPage() {
     stopSpeaking()
     setMode(m)
     announce(m === 'DICTATE' ? 'Dictation mode. Speak your answer.' : 'Command mode. Speak a command.')
-    voice.press()
+    const type = l.paper?.questions.find((q) => q.id === l.current)?.type
+    voice.press({ kind: type === 'math' || type === 'code' ? type : 'prose', sentenceStart: m === 'DICTATE' && /(^|[.?!\n])\s*$/.test(l.drafts[l.current] ?? '') })
   }, [voice])
 
   const { release } = voice

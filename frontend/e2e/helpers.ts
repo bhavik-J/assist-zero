@@ -5,8 +5,12 @@ import { APPROVAL, DB_FILE, PASSCODE, SCRIPT_FILE } from '../playwright.config'
 
 export { PASSCODE }
 
+/** Without the speech files the app moves on to Wispr Flow, which these tests mock. local-speech.spec.ts keeps them. */
+const noLocalSpeech = (page: Page) => page.route((url) => url.pathname.startsWith('/speech/'), (r) => r.abort())
+
 /** Candidate setup through the UI up to a frozen dictionary. Returns the exam session id. */
-export async function setupFrozen(page: Page, name = 'Ananya Rao'): Promise<string> {
+export async function setupFrozen(page: Page, name = 'Ananya Rao', speech: 'mocked' | 'on this device' = 'mocked'): Promise<string> {
+  if (speech === 'mocked') await noLocalSpeech(page)
   await page.goto('/')
   await page.getByLabel('Candidate name').fill(name)
   await page.getByRole('button', { name: /continue to dictionary/i }).click()
@@ -18,12 +22,12 @@ export async function setupFrozen(page: Page, name = 'Ananya Rao'): Promise<stri
   return sid
 }
 
-export async function startExam(page: Page, name?: string): Promise<string> {
-  const sid = await setupFrozen(page, name)
+export async function startExam(page: Page, name?: string, speech?: 'mocked' | 'on this device'): Promise<string> {
+  const sid = await setupFrozen(page, name, speech)
   await page.getByRole('link', { name: 'Go to exam console' }).click()
   await page.getByRole('button', { name: 'Start exam' }).click()
   await expect(page.getByText('Question 1 · Essay')).toBeVisible()
-  await expect(page.getByText('CONNECTING', { exact: true })).toBeHidden()  // voice ignores the keys until then
+  await expect(page.getByText('CONNECTING', { exact: true })).toBeHidden({ timeout: 20_000 })  // voice ignores the keys until then
   return sid
 }
 

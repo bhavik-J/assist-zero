@@ -1,13 +1,15 @@
+import type { SpeechContext } from './tidy'
+
 export type ConnState = 'CONNECTING' | 'LIVE' | 'FALLBACK' | 'OFFLINE' | 'ERROR'
-export type ProviderKind = 'wispr' | 'webspeech'
+export type ProviderKind = 'local' | 'wispr' | 'webspeech'
 
 export interface EngineStatus { state: ConnState; provider: ProviderKind | null; detail: string }
 
 export interface SpeechConfig {
   wispr: 'CONFIGURED' | 'NOT_CONFIGURED'
-  wispr_language: string[]
+  /** The approved word list: how these are spelled, and what to listen for. */
+  terms: string[]
   web_speech_lang: string
-  language_note: string | null
   disclosure: string
 }
 
@@ -15,7 +17,7 @@ export interface WisprToken {
   access_token: string; expires_in: number; websocket_url: string; language: string[]; dictionary_context: string[]
 }
 
-export interface StartOptions { onPartial: (text: string) => void }
+export interface StartOptions { onPartial: (text: string) => void; context?: SpeechContext }
 
 /** One utterance at a time: start() on key/button down, stop() on release resolves the final transcript. */
 export interface SpeechProvider {

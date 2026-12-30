@@ -3,7 +3,7 @@ import type { EngineStatus } from '../voice/types'
 import { Badge } from './ui'
 
 const TONE = { LIVE: 'ok', FALLBACK: 'warn', CONNECTING: 'neutral', OFFLINE: 'bad', ERROR: 'bad' } as const
-const NAME = { wispr: 'Wispr Flow', webspeech: 'Browser speech' } as const
+const NAME = { local: 'On this device', wispr: 'Wispr Flow', webspeech: 'Browser speech' } as const
 
 export function VoiceStatus({ status }: { status: EngineStatus }) {
   const Icon = status.state === 'LIVE' ? Radio : status.state === 'OFFLINE' ? WifiOff : status.state === 'ERROR' ? MicOff : Mic
