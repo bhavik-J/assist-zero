@@ -66,7 +66,7 @@ export function ExamPage() {
   const say = useCallback((text: string) => {
     setFeedback(text)
     const p = live.current.paper
-    if (p) void speak(text, { rate: p.settings.tts_rate, language: p.language, screenReaderMode: p.settings.screen_reader_mode })
+    if (p) void speak(text, { rate: p.settings.tts_rate, screenReaderMode: p.settings.screen_reader_mode })
   }, [])
 
   const applyAnswer = useCallback((a: AnswerView) => {
