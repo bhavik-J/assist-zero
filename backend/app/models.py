@@ -21,7 +21,7 @@ class ExamSession(Base):
     udid_simulated: Mapped[bool] = mapped_column(Boolean, default=True)
     exam_id: Mapped[str] = mapped_column(String(64))
     subject: Mapped[str] = mapped_column(String(160))
-    language: Mapped[str] = mapped_column(String(16))  # en | hi | kn | hinglish
+    language: Mapped[str] = mapped_column(String(16), default="en")  # always "en"; kept so older databases still fit
     duration_minutes: Mapped[int] = mapped_column(Integer)
     compensatory_minutes_per_hour: Mapped[int] = mapped_column(Integer)
     total_minutes: Mapped[int] = mapped_column(Integer)

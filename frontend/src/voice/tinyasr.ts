@@ -105,13 +105,13 @@ function join(parts: Float32Array[]): Float32Array {
 }
 
 // tinyasr's memory can move whenever it grows, so every access takes a fresh view.
-function withBytes<T>(x: Exports, bytes: Uint8Array, use: (p: number) => T): T {
+function withBytes<T>(x: Exports, bytes: Uint8Array, run: (p: number) => T): T {
   const p = x.tinyasr_alloc(bytes.length)
   new Uint8Array(x.memory.buffer).set(bytes, p)
-  try { return use(p) } finally { x.tinyasr_dealloc(p, bytes.length) }
+  try { return run(p) } finally { x.tinyasr_dealloc(p, bytes.length) }
 }
 
-const withText = <T>(x: Exports, text: string, use: (p: number) => T): T => withBytes(x, new TextEncoder().encode(`${text}\0`), use)
+const withText = <T>(x: Exports, text: string, run: (p: number) => T): T => withBytes(x, new TextEncoder().encode(`${text}\0`), run)
 
 function textAt(x: Exports, p: number): string {
   const memory = new Uint8Array(x.memory.buffer)

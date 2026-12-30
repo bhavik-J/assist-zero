@@ -1,4 +1,4 @@
-/** The real recogniser on this device. Only the microphone is simulated: it plays a recording. */
+/** The real recogniser and the app's own voice on this device. Only the microphone is simulated: it plays a recording. */
 import { resolve } from 'node:path'
 import { chromium, expect, test, type Page } from '@playwright/test'
 import { startExam } from './helpers'
@@ -22,4 +22,22 @@ test('dictation is recognised on this device: no speech service is asked', async
     await expect(page.locator('#ans-Q1')).toHaveValue('Paging avoids external fragmentation.', { timeout: 15_000 })
     expect(asked.filter((u) => !u.startsWith('blob:') && !u.startsWith('data:'))).toEqual([])
   })
+})
+
+test("the preview speaks with the app's own voice, once the setup page has fetched it", async ({ page }) => {
+  await page.addInitScript(() => { // what reaches the loudspeaker
+    const w = window as unknown as { played: { seconds: number; loudest: number }[] }
+    w.played = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      w.played.push({ seconds: this.buffer!.duration, loudest: this.buffer!.getChannelData(0).reduce((m, v) => Math.max(m, Math.abs(v)), 0) })
+      return start.apply(this, args)
+    }
+  })
+  await page.goto('/')
+  await expect(page.getByText('Speech is ready on this device.', { exact: false }).first()).toBeVisible({ timeout: 40_000 })
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { played: unknown[] }).played.length), { timeout: 10_000 }).toBeGreaterThan(0)
+  const [first] = await page.evaluate(() => (window as unknown as { played: { seconds: number; loudest: number }[] }).played)
+  expect(first.seconds).toBeGreaterThan(1.5); expect(first.loudest).toBeGreaterThan(0.1)
 })

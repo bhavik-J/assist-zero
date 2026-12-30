@@ -172,7 +172,7 @@ function SessionView({ sid }: { sid: string }) {
 
       <Section id="meta" title="Session">
         <dl className="grid gap-3 sm:grid-cols-3">
-          {[['Exam', detail.exam_id], ['Status', detail.status.replace('_', ' ')], ['Language', detail.language],
+          {[['Exam', detail.exam_id], ['Status', detail.status.replace('_', ' ')],
             ['UDID', detail.udid ? `${detail.udid}${detail.udid_simulated ? ' (simulated)' : ''}` : '—'],
             ['Time', `${detail.total_minutes} min (${detail.duration_minutes} + ${detail.total_minutes - detail.duration_minutes} compensatory)`],
             ['Time left', mins(detail.remaining_seconds)], ['Attempted', `${detail.attempted}/${detail.question_count}`],

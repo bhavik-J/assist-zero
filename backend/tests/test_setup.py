@@ -144,3 +144,12 @@ def test_mcp_adapter_extracts_terms_only():
 
     c = wispr_mcp.WisprMCP("https://mcp.test/mcp", "tok", httpx.MockTransport(handler))
     assert sorted(c.glossary_terms("glossary")) == ["Dijkstra", "Exam glossary", "Kruskal"]
+
+
+def test_exams_are_in_english(client):
+    body = {"candidate_name": "Test", "exam_id": "GATE-CS-SAMPLE-2026"}
+    r = client.post("/api/sessions", json=body)
+    assert r.status_code == 201 and "language" not in r.json()
+    assert client.post("/api/sessions", json=body | {"language": "en"}).status_code == 201  # front ends from before still send it
+    assert client.post("/api/sessions", json=body | {"language": "hi"}).status_code == 422
+    assert all("preferred_language" not in p for p in client.get("/api/profiles/simulated").json()["profiles"])

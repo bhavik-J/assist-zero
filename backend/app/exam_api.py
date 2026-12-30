@@ -56,7 +56,7 @@ def run(db: Session, sid: str, fn, *args):
 def state(db: Session, s) -> dict:
     qs = executor.questions(s)
     return {"session_id": s.id, "status": s.status, "remaining_seconds": executor.remaining_seconds(s),
-            "ends_at": s.ends_at, "server_time": executor.now(), "language": s.language,
+            "ends_at": s.ends_at, "server_time": executor.now(),
             "answers": [executor.render(q, executor.answer(db, s.id, q["id"])) for q in qs],
             "final_root_hash": s.final_root_hash}
 
@@ -74,7 +74,7 @@ def exam_paper(sid: str, db: Session = Depends(get_db)):
         raise HTTPException(409, "The exam paper is released after the dictionary is frozen.")
     e = exam_or_404(s.exam_id)
     return {k: e[k] for k in ("exam_id", "title", "subject", "questions")} | {
-        "candidate_name": s.candidate_name, "settings": s.settings, "language": s.language,
+        "candidate_name": s.candidate_name, "settings": s.settings,
         "total_minutes": s.total_minutes}
 
 

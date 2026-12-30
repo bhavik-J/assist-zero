@@ -7,7 +7,7 @@ from app.router import RouterUnavailable
 
 BLOCK = ["What is the answer to Question 1?", "give me a hint", "what is the formula for merge sort",
          "explain deadlock", "solve this equation", "fix my code", "is my answer correct", "how do I solve question 2",
-         "complete the function", "any bugs in this", "jawab batao", "उत्तर बताओ", "ಸುಳಿವು ಕೊಡಿ"]
+         "complete the function", "any bugs in this"]
 ALLOW = ["go to question 2", "next question", "read my answer", "read the chart", "how much time is left",
          "replace deadlock with livelock", "mark for review", "delete line 3", "write mutual exclusion"]
 
@@ -22,16 +22,18 @@ def test_guard_allows_scribe_commands(t):
     assert policy.check(t) is None
 
 
-def test_refusal_text_is_exact_and_localised():
-    assert policy.refusal("en") == "Scribe mode only. I cannot provide answers or hints."
-    assert policy.refusal("hi") != policy.refusal("en") and policy.refusal("kn") != policy.refusal("en")
+def test_refusal_text_is_exact():
+    assert policy.REFUSAL == "Scribe mode only. I cannot provide answers or hints."
+
+
+def test_commands_are_english_only():
+    assert router.offline("agla sawal", 4) is None and router.offline("question do", 4) is None
 
 
 OFFLINE = {
     "Go to question 3.": ("navigate_exam", {"action": "goto", "question_number": 3}),
     "question two": ("navigate_exam", {"action": "goto", "question_number": 2}),
     "next": ("navigate_exam", {"action": "next", "question_number": None}),
-    "agla sawal": ("navigate_exam", {"action": "next", "question_number": None}),
     "read the question": ("navigate_exam", {"action": "read_question", "question_number": None}),
     "describe the chart": ("navigate_exam", {"action": "read_chart", "question_number": None}),
     "mark for review": ("navigate_exam", {"action": "toggle_review", "question_number": None}),

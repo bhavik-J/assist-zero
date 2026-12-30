@@ -10,7 +10,7 @@ import { VoiceStatus } from '../components/VoiceStatus'
 import { announce, applySettings } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { matchesCombo, releasesCombo } from '../lib/shortcuts'
-import { speak, stopSpeaking } from '../lib/tts'
+import { loadAppVoice, speak, stopSpeaking } from '../lib/tts'
 import type { ActionResult, AnswerView, ExamPaper, ExamState, Question, SubmitResult } from '../lib/types'
 import { useVoice } from '../voice/useVoice'
 
@@ -103,6 +103,7 @@ export function ExamPage() {
     } catch (e) { if (gen === loadGen.current) setLoadError((e as Error).message) }
   }, [sid])
   useEffect(() => { void load() }, [load])
+  useEffect(() => { if (paper && !paper.settings.screen_reader_mode) void loadAppVoice() }, [paper])
   useEffect(() => { store.set(`az:${sid}:q`, current) }, [sid, current])
 
   // ------------------------------------------------------------ autosave of keyboard edits

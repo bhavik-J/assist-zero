@@ -5,7 +5,7 @@ const ev = (code: string, mods: Partial<Record<'ctrlKey' | 'altKey' | 'shiftKey'
   ({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, code, ...mods })
 
 describe('termError', () => {
-  it('accepts single domain terms in English, Hindi and Kannada', () => {
+  it('accepts single domain terms, in any script', () => {
     for (const t of ['big O', 'context-free grammar', 'IPv4', 'प्रायिकता', 'ಸಂಭವನೀಯತೆ']) expect(termError(t)).toBeNull()
   })
   it('rejects formulas, sentences and markup', () => {
