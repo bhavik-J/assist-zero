@@ -10,8 +10,9 @@ import { VoiceStatus } from '../components/VoiceStatus'
 import { announce, applySettings } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { matchesCombo, releasesCombo } from '../lib/shortcuts'
-import { speak, stopSpeaking } from '../lib/tts'
+import { loadAppVoice, speak, stopSpeaking } from '../lib/tts'
 import type { ActionResult, AnswerView, ExamPaper, ExamState, Question, SubmitResult } from '../lib/types'
+import { speechContext } from '../voice/tidy'
 import { useVoice } from '../voice/useVoice'
 
 type Mode = 'IDLE' | 'DICTATE' | 'COMMAND'
@@ -58,15 +59,15 @@ export function ExamPage() {
   const timers = useRef<Record<string, number>>({})
   const unsavedSince = useRef<Record<string, number>>({})
   const loadGen = useRef(0)
-  const live = useRef({ mode, current, busy, paper, status })
-  useLayoutEffect(() => { live.current = { mode, current, busy, paper, status } })
+  const live = useRef({ mode, current, busy, paper, status, drafts })
+  useLayoutEffect(() => { live.current = { mode, current, busy, paper, status, drafts } })
   const lastSave = useRef<Record<string, Promise<unknown>>>({})
   const saveRef = useRef<(qid: string) => Promise<unknown>>(async () => null)
 
   const say = useCallback((text: string) => {
     setFeedback(text)
     const p = live.current.paper
-    if (p) void speak(text, { rate: p.settings.tts_rate, language: p.language, screenReaderMode: p.settings.screen_reader_mode })
+    if (p) void speak(text, { rate: p.settings.tts_rate, screenReaderMode: p.settings.screen_reader_mode })
   }, [])
 
   const applyAnswer = useCallback((a: AnswerView) => {
@@ -103,6 +104,7 @@ export function ExamPage() {
     } catch (e) { if (gen === loadGen.current) setLoadError((e as Error).message) }
   }, [sid])
   useEffect(() => { void load() }, [load])
+  useEffect(() => { if (paper && !paper.settings.screen_reader_mode) void loadAppVoice() }, [paper])
   useEffect(() => { store.set(`az:${sid}:q`, current) }, [sid, current])
 
   // ------------------------------------------------------------ autosave of keyboard edits
@@ -182,7 +184,7 @@ export function ExamPage() {
     stopSpeaking()
     setMode(m)
     announce(m === 'DICTATE' ? 'Dictation mode. Speak your answer.' : 'Command mode. Speak a command.')
-    voice.press()
+    voice.press(speechContext(m, l.paper?.questions.find((q) => q.id === l.current)?.type, l.drafts[l.current] ?? ''))
   }, [voice])
 
   const { release } = voice

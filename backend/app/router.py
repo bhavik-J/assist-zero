@@ -30,8 +30,8 @@ Rules:
 - Unused nullable fields must be null."""
 
 NUM_WORDS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten".split())}
-NUM_WORDS |= {"first": 1, "second": 2, "third": 3, "fourth": 4, "ek": 1, "do": 2, "teen": 3, "char": 4}
-N = r"(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|ek|do|teen|char)"
+NUM_WORDS |= {"first": 1, "second": 2, "third": 3, "fourth": 4}
+N = r"(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth)"
 
 
 @dataclass
@@ -59,19 +59,19 @@ def _num(s: str) -> int | None:
 
 
 def offline(transcript: str, question_count: int) -> tuple[str, dict] | None:
-    """Deterministic English/Hinglish command grammar. Returns (tool, args) or None."""
+    """Deterministic command grammar. Returns (tool, args) or None."""
     t = re.sub(r"[^\w\s']", " ", transcript.lower())
     t = " ".join(t.split())
     rules: list[tuple[str, callable]] = [
-        (rf"^(?:go to |open |jump to |move to |sawal |question number )?(?:question |q )?{N}(?: question| sawal)?$",
+        (rf"^(?:go to |open |jump to |move to |question number )?(?:question |q )?{N}(?: question)?$",
          lambda m: ("navigate_exam", {"action": "goto", "question_number": _num(m.group(1))})),
         (r"^(?:go to |open |jump to |move to )?(?:the )?(?:last|final)(?: question)?$",
          lambda m: ("navigate_exam", {"action": "goto", "question_number": question_count})),
-        (r"^(?:go to )?(?:the )?(?:next|next question|agla|agla sawal|agla question)$",
+        (r"^(?:go to )?(?:the )?(?:next|next question)$",
          lambda m: ("navigate_exam", {"action": "next", "question_number": None})),
-        (r"^(?:go )?(?:back|previous|previous question|pichla|pichla sawal|pichla question)$",
+        (r"^(?:go )?(?:back|previous|previous question)$",
          lambda m: ("navigate_exam", {"action": "previous", "question_number": None})),
-        (r"^(?:read|repeat|say)(?: the| this)? question(?: again)?$|^sawal padho$",
+        (r"^(?:read|repeat|say)(?: the| this)? question(?: again)?$",
          lambda m: ("navigate_exam", {"action": "read_question", "question_number": None})),
         (r"^(?:read|describe|repeat)(?: the)? (?:chart|graph|table|data|figure)(?: data| description)?$",
          lambda m: ("navigate_exam", {"action": "read_chart", "question_number": None})),
@@ -79,7 +79,7 @@ def offline(transcript: str, question_count: int) -> tuple[str, dict] | None:
          lambda m: ("navigate_exam", {"action": "toggle_review", "question_number": None})),
         (r"^read(?: back)?(?: my| the)? last (?:sentence|line)$",
          lambda m: ("read_back", {"target": "last_sentence"})),
-        (r"^read(?: back)?(?: my| the)? answer$|^read back$|^jawab padho$",
+        (r"^read(?: back)?(?: my| the)? answer$|^read back$",
          lambda m: ("read_back", {"target": "answer"})),
         (rf"^(?:delete|remove|erase) line {N}$",
          lambda m: ("edit_answer", {"find": None, "line": _num(m.group(1)), "replacement": ""})),
@@ -100,7 +100,7 @@ def offline(transcript: str, question_count: int) -> tuple[str, dict] | None:
         (r"^(?:write|type|add|insert) (.+)$",
          lambda m: ("append_answer", {"text": m.group(1)})),
         # loose matches last, so the anchored verbs above win ('write the time complexity ...')
-        (r"\b(?:time|timer|samay|kitna time)\b",
+        (r"\b(?:time|timer)\b",
          lambda m: ("navigate_exam", {"action": "check_timer", "question_number": None})),
         (r"\b(?:unattempted|unanswered|not attempted|left to answer|remaining questions)\b",
          lambda m: ("read_back", {"target": "unattempted"})),

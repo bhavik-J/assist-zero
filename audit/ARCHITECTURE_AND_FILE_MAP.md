@@ -14,11 +14,11 @@ to an encrypted, hash-chained, digitally signed log that an invigilator (or anyo
 |---|---|---|
 | Frontend | React 18 + TypeScript (strict) + Vite + Tailwind 4 | Fast, typed, accessible UI; Tailwind tokens give AAA-contrast themes |
 | Math | KaTeX (`htmlAndMathml`) | Real typesetting plus MathML for screen readers; rendered via KaTeX's DOM API, never `dangerouslySetInnerHTML` |
-| Voice | Wispr Flow WebSocket (primary) / browser Web Speech (fallback) | Wispr: domain context + self-correction; fallback keeps voice working without credentials |
+| Voice | tinyasr in the browser (primary) / Wispr Flow / browser Web Speech (fallbacks); Piper voice in the browser for read-back | The student's voice stays on the device; fallbacks keep voice working where that cannot run |
 | Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 | Strict schemas at every trust boundary; Postgres or zero-config SQLite |
 | AI | Anthropic Claude (`claude-opus-5-5`), backend only | Intent routing only, strict tool schemas, low effort, 8 s timeout |
 | Crypto | SHA-256 chain, Ed25519 signatures, AES-256-GCM at rest (`cryptography`) | Tamper evidence anyone can verify; confidentiality of answers |
-| PDF | Playwright headless Chromium `page.pdf()` + bundled Noto TTFs + vendored KaTeX | Correct Devanagari/Kannada shaping and real math; no native C libraries |
+| PDF | Playwright headless Chromium `page.pdf()` + bundled Noto TTFs + vendored KaTeX | Real math, and names in any script; no native C libraries |
 | Tests | Pytest, Vitest + RTL, Playwright (+ axe-core) | Unit → integration → real-browser E2E and accessibility |
 
 ### End-to-end data flow
@@ -26,7 +26,7 @@ to an encrypted, hash-chained, digitally signed log that an invigilator (or anyo
 ```
 Microphone ─▶ AudioWorklet (16 kHz int16, 1 s packets, memory only)
               │
-              ├─▶ Wispr Flow (client JWT minted by backend)  ─┐   or   Web Speech API (fallback) ─┐
+              ├─▶ tinyasr (on the device)  ─┐   or   Wispr Flow / Web Speech API (fallbacks) ─┐
               │                                               ▼                                   ▼
               │                                     final transcript (text only — audio is never stored)
               ▼
@@ -57,7 +57,7 @@ Migrations: `backend/migrations/versions/` (4 Alembic revisions). Tables auto-cr
 | Handled | Scoped out for the hackathon |
 |---|---|
 | Claude isolated: backend-only, 6 strict tools, verbatim-argument check, no access to questions/answers | KMS/HSM key storage and key rotation (keys come from env or 0600 files) |
-| Deterministic policy guard (EN/HI/KN/Hinglish) + exact refusal | Professional review of the Hindi/Kannada guard vocabulary |
+| Deterministic policy guard + exact refusal | Tests of on-device speech with real students |
 | Word-level integrity check on every answer change | Multi-worker lockout/rate-limit state (currently per process) |
 | SHA-256 chain + Ed25519 per entry + signed final root; standalone verifier | Re-issuing a candidate's access on a new device |
 | AES-256-GCM at rest for answers, scratchpad, audit payloads, PDFs | Real UDID/DigiLocker integration (profiles are simulated) |
@@ -111,6 +111,9 @@ Must = read to explain the system; Should = read for depth; Skip = generated, co
 | `frontend/src/components/exam/Blindfold.tsx` | Privacy overlay + waveform | `Blindfold` | Web Audio | Should |
 | `frontend/src/components/DownloadPdf.tsx` | PDF download with loading/error states | `DownloadPdf` | fetch | Skip |
 | `frontend/src/voice/engine.ts` | Connection state machine, provider choice | `VoiceEngine.init/begin/end` | providers | Must |
+| `frontend/src/voice/local.ts`, `asr.worker.ts`, `tinyasr.ts` | On-device speech recognition | `LocalProvider`, `Tinyasr` | pcm, public/speech | Must |
+| `frontend/src/voice/tidy.ts` | Undoes what the recogniser adds by itself | `tidy` | — | Must |
+| `frontend/src/voice/appVoice.ts`, `tts.worker.ts`, `piper.ts` | The app's own voice | `AppVoice`, `Piper` | onnxruntime-web, phonemizer | Should |
 | `frontend/src/voice/wispr.ts` | Wispr WebSocket protocol | `WisprProvider` | pcm | Must |
 | `frontend/src/voice/webspeech.ts` | Web Speech fallback | `WebSpeechProvider` | browser | Should |
 | `frontend/src/voice/pcm.ts` | Resample, 1 s packets, int16 base64, mic capture | `Resampler`, `Packetizer`, `captureMicrophone` | Web Audio | Should |

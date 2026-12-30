@@ -94,7 +94,7 @@ def integrity(db: Session, s: ExamSession, full: bool = False) -> dict:
 def summary(db: Session, s: ExamSession) -> dict:
     answers = list(db.scalars(select(Answer).where(Answer.session_id == s.id)))
     return {"id": s.id, "candidate_name": s.candidate_name, "udid": s.udid, "udid_simulated": s.udid_simulated,
-            "exam_id": s.exam_id, "language": s.language, "status": s.status, "total_minutes": s.total_minutes,
+            "exam_id": s.exam_id, "status": s.status, "total_minutes": s.total_minutes,
             "duration_minutes": s.duration_minutes, "compensatory_minutes_per_hour": s.compensatory_minutes_per_hour,
             "remaining_seconds": executor.remaining_seconds(s) if s.status == "in_progress" else None,
             "attempted": sum(bool(a.content.strip()) for a in answers),

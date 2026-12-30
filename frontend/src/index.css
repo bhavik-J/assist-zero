@@ -25,7 +25,7 @@
   --color-line: var(--border); --color-fg: var(--fg); --color-muted: var(--muted);
   --color-ok: var(--ok); --color-warn: var(--warn); --color-bad: var(--bad);
   --color-accent: var(--accent); --color-on-accent: var(--on-accent);
-  --font-sans: 'Inter', 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, sans-serif;
+  --font-sans: 'Inter', 'Noto Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 }
 

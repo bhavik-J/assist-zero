@@ -25,7 +25,7 @@ from .models import Document, ExamSession
 
 ASSETS = BACKEND_DIR / "pdf_assets"
 KINDS = {"answer-script": "Official Answer Script", "audit-certificate": "Invigilator Audit Certificate"}
-LANG = {"en": "English", "hi": "Hindi", "kn": "Kannada", "hinglish": "Hinglish"}
+
 
 
 class PdfUnavailable(RuntimeError):
@@ -90,7 +90,7 @@ def _when(dt: datetime | None) -> str:
 def _common(s: ExamSession) -> list[tuple[str, object]]:
     return [("Candidate", s.candidate_name),
             ("UDID", f"{s.udid} (simulated profile)" if s.udid and s.udid_simulated else s.udid or "—"),
-            ("Examination", f"{s.exam_id} · {s.subject}"), ("Session ID", s.id), ("Language", LANG.get(s.language, s.language)),
+            ("Examination", f"{s.exam_id} · {s.subject}"), ("Session ID", s.id),
             ("Time allowed", f"{s.total_minutes} min ({s.duration_minutes} + {s.total_minutes - s.duration_minutes} compensatory)"),
             ("Started", _when(s.started_at)), ("Submitted", _when(s.submitted_at))]
 

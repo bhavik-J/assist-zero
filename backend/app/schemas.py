@@ -4,7 +4,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Language = Literal["en", "hi", "kn", "hinglish"]
 TimeAlert = Literal["50%", "25%", "10m", "5m"]
 
 _SHORTCUT = re.compile(r"^(Ctrl\+)?(Alt\+)?(Shift\+)?([A-Z0-9])$")
@@ -53,7 +52,7 @@ class SessionCreate(BaseModel):
     udid: str | None = Field(None, max_length=40, pattern=r"^[A-Za-z0-9\-]*$")
     udid_simulated: bool = True
     exam_id: str = Field(max_length=64)
-    language: Language = "en"
+    language: Literal["en"] = "en"  # front ends from before English only still send it
     duration_minutes: int | None = Field(None, ge=15, le=360)  # None -> exam default
     compensatory_minutes_per_hour: int = Field(20, ge=0, le=60)
     settings: AccessibilitySettings = AccessibilitySettings()
@@ -67,7 +66,6 @@ class SessionOut(BaseModel):
     udid_simulated: bool
     exam_id: str
     subject: str
-    language: str
     duration_minutes: int
     compensatory_minutes_per_hour: int
     total_minutes: int

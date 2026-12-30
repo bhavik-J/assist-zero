@@ -239,7 +239,7 @@ def _malpractice(db: Session, s: ExamSession, q: dict, transcript: str, category
     seq = _log(db, s, "POLICY_TRIGGER", {"mode": "COMMAND", "router": via, "category": category,
                                          "transcript": transcript, "question_id": q["id"], "action": "refused"})
     route = Route("flag_malpractice_attempt", {"category": category}, via)
-    return _result(policy.refusal(s.language), route, q, answer(db, s.id, q["id"]), seq, policy_trigger=True)
+    return _result(policy.REFUSAL, route, q, answer(db, s.id, q["id"]), seq, policy_trigger=True)
 
 
 def execute(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -> dict:

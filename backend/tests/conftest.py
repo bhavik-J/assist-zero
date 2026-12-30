@@ -35,9 +35,8 @@ def sid(client):
     return r.json()["id"]
 
 
-def make_started(client, language="en"):
-    sid = client.post("/api/sessions", json={"candidate_name": "Flow", "exam_id": "GATE-CS-SAMPLE-2026",
-                                             "language": language}).json()["id"]
+def make_started(client):
+    sid = client.post("/api/sessions", json={"candidate_name": "Flow", "exam_id": "GATE-CS-SAMPLE-2026"}).json()["id"]
     r = client.post(f"/api/sessions/{sid}/dictionary/freeze",
                     json={"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "approve"})
     assert r.status_code == 200, r.text

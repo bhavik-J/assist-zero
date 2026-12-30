@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ShortcutField } from '../components/ShortcutField'
 import { Badge, btnPrimary, btnSecondary, ErrorBanner, Field, inputCls, Loading, Notice, Section, Steps } from '../components/ui'
-import { announce, applySettings, LANGUAGE_LABELS } from '../lib/a11y'
+import { announce, applySettings } from '../lib/a11y'
 import { api } from '../lib/api'
-import { speak } from '../lib/tts'
-import { DEFAULT_SETTINGS, type AccessibilitySettings, type ExamSession, type ExamSummary, type Language, type SimulatedProfile, type TimeAlert } from '../lib/types'
+import { loadAppVoice, speak } from '../lib/tts'
+import { SpeechReady } from '../components/SpeechReady'
+import { DEFAULT_SETTINGS, type AccessibilitySettings, type ExamSession, type ExamSummary, type SimulatedProfile, type TimeAlert } from '../lib/types'
 
 const ALERTS: [TimeAlert, string][] = [['50%', '50% time left'], ['25%', '25% time left'], ['10m', '10 minutes left'], ['5m', '5 minutes left']]
 
@@ -24,7 +25,6 @@ export function SetupPage() {
   const [duration, setDuration] = useState(60)
   const [comp, setComp] = useState(20)
   const [voiceFailed, setVoiceFailed] = useState(false)
-  const [language, setLanguage] = useState<Language>('en')
   const [s, setS] = useState<AccessibilitySettings>(DEFAULT_SETTINGS)
   const set = <K extends keyof AccessibilitySettings>(k: K, v: AccessibilitySettings[K]) => setS((p) => ({ ...p, [k]: v }))
 
@@ -43,15 +43,15 @@ export function SetupPage() {
   function loadProfile(udidValue: string) {
     const p = profiles.find((x) => x.udid === udidValue)
     if (!p) return
-    setName(p.candidate_name); setUdid(p.udid); setLanguage(p.preferred_language)
+    setName(p.candidate_name); setUdid(p.udid);
     setComp(p.approved_accommodations.compensatory_minutes_per_hour)
     announce(`Loaded simulated profile for ${p.candidate_name}`)
   }
 
-  function previewVoice() {
+  async function previewVoice() {
     setVoiceFailed(false)
-    void speak(`This is the read-back voice at ${s.tts_rate.toFixed(1)} times speed.`,
-      { rate: s.tts_rate, language, screenReaderMode: false }).then((spoken) => setVoiceFailed(!spoken))
+    await loadAppVoice() // the preview is the voice of the exam
+    setVoiceFailed(!await speak(`This is the read-back voice at ${s.tts_rate.toFixed(1)} times speed.`, { rate: s.tts_rate, screenReaderMode: false }))
   }
 
   async function create(from: 'demo' | 'form', body: Record<string, unknown>) {
@@ -68,7 +68,7 @@ export function SetupPage() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
-    void create('form', { candidate_name: name, udid: udid || null, udid_simulated: true, exam_id: examId, language,
+    void create('form', { candidate_name: name, udid: udid || null, udid_simulated: true, exam_id: examId,
       duration_minutes: duration, compensatory_minutes_per_hour: comp, settings: s })
   }
 
@@ -77,7 +77,7 @@ export function SetupPage() {
     const p = profiles[0]
     if (!p) return
     void create('demo', { candidate_name: p.candidate_name, udid: p.udid, udid_simulated: true, exam_id: examId,
-      language: p.preferred_language, duration_minutes: duration,
+      duration_minutes: duration,
       compensatory_minutes_per_hour: p.approved_accommodations.compensatory_minutes_per_hour, settings: s })
   }
 
@@ -112,6 +112,7 @@ export function SetupPage() {
         <p className="text-sm text-muted">{demo ? `As ${demo.candidate_name} (simulated profile), sample GATE CS paper. ` : ''}Or <a href="#setup-title" className="underline">set up a candidate</a> below.</p>
       </div>
       {submitError?.from === 'demo' && <ErrorBanner message={submitError.message} onRetry={startDemo} />}
+      <SpeechReady voice={!s.screen_reader_mode} />
     </section>
 
     <form onSubmit={submit} className="space-y-6" aria-labelledby="setup-title">
@@ -161,11 +162,6 @@ export function SetupPage() {
           </Field>
         </div>
         <p aria-live="polite" className="font-mono">Total time: <strong>{total} minutes</strong> ({duration} + {total - duration} compensatory)</p>
-        <Field label="Preferred language" htmlFor="language" hint="Hinglish uses the en-IN recogniser. Hindi and Kannada recognition depends on the speech provider; availability is checked when the voice engine starts.">
-          <select id="language" className={inputCls} value={language} onChange={(e) => setLanguage(e.target.value as Language)} aria-describedby="language-hint">
-            {Object.entries(LANGUAGE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </Field>
       </Section>
 
       <Section id="a11y" title="Accessibility" description="Display changes apply immediately so you can check them now.">
@@ -174,7 +170,7 @@ export function SetupPage() {
             <div className="flex items-center gap-3">
               <input id="tts" type="range" min={1} max={2} step={0.1} value={s.tts_rate} className="flex-1 accent-[var(--accent)]"
                 onChange={(e) => set('tts_rate', Number(e.target.value))} aria-valuetext={`${s.tts_rate.toFixed(1)} times`} />
-              <button type="button" className={btnSecondary} onClick={previewVoice}><Volume2 aria-hidden className="size-4" />Preview</button>
+              <button type="button" className={btnSecondary} onClick={() => void previewVoice()}><Volume2 aria-hidden className="size-4" />Preview</button>
             </div>
             {voiceFailed && <Notice tone="warn">This browser could not speak. Quit and reopen it, then try Preview again.</Notice>}
           </Field>

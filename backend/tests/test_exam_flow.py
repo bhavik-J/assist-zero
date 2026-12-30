@@ -208,11 +208,11 @@ def test_last_words_count_until_5_seconds_after_the_deadline(client, started):
     assert (typed("already submitted"), spoken("already submitted")) == (409, 409)
 
 
-def test_hindi_and_kannada_words_are_not_split_at_vowel_signs(client):
-    """Python's \\w does not match Indic vowel signs, so words were split into fragments."""
-    for lang, text_, n in [("hi", "डेडलॉक के लिए परस्पर बहिष्करण आवश्यक है", 7),
-                           ("kn", "ಡೆಡ್\u200cಲಾಕ್ ಉಂಟಾಗಲು ಪರಸ್ಪರ ಹೊರಗಿಡುವಿಕೆ ಬೇಕು", 5)]:
-        sid = make_started(client, lang)
+def test_words_typed_in_another_script_stay_whole(client):
+    """Exams are in English, but a name or quote may not be. Python's \\w splits Indic words at vowel signs."""
+    for text_, n in [("डेडलॉक के लिए परस्पर बहिष्करण आवश्यक है", 7),
+                     ("ಡೆಡ್\u200cಲಾಕ್ ಉಂಟಾಗಲು ಪರಸ್ಪರ ಹೊರಗಿಡುವಿಕೆ ಬೇಕು", 5)]:
+        sid = make_started(client)
         assert say(client, sid, "dictate", "Q1", text_)["answer"]["word_count"] == n
     assert integrity.find_verbatim("परस्पर बहिष्करण", "डेडलॉक के लिए परस्पर बहिष्करण आवश्यक") == "परस्पर बहिष्करण"
     with pytest.raises(integrity.IntegrityViolation):  # दान (donation) is not दिन (day), though only a vowel sign differs

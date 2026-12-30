@@ -14,5 +14,7 @@ export default defineConfig(({ mode }) => ({
     host: mode === 'phone' ? true : undefined,
     proxy: { '/api': { target: process.env.API_TARGET ?? 'http://127.0.0.1:8000', changeOrigin: false } },
   },
+  // Only the voice's worker imports these. Found late, they would make the dev server reload the page once.
+  optimizeDeps: { include: ['onnxruntime-web/wasm', 'phonemizer'] },
   test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'], include: ['src/**/*.test.{ts,tsx}'] },
 }))

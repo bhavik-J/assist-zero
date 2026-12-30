@@ -1,25 +1,40 @@
+import { AppVoice, loadVoice } from '../voice/appVoice'
 import { announce } from './a11y'
 
-const LANG: Record<string, string> = { en: 'en-IN', hinglish: 'en-IN', hi: 'hi-IN', kn: 'kn-IN' }
+export interface SpeakOptions { rate: number; screenReaderMode: boolean }
 
-export interface SpeakOptions { rate: number; language: string; screenReaderMode: boolean }
+let appVoice: Pick<AppVoice, 'say' | 'stop'> | null = null
+let failures = 0
+export function setAppVoice(voice: typeof appVoice) { appVoice = voice; failures = 0 }
+
+/** Gets the app's own voice ready. Until then, and wherever it cannot run, the device's voice speaks. */
+export const loadAppVoice = (): Promise<void> => loadVoice().then((worker) => { if (!appVoice && failures < 2) setAppVoice(new AppVoice(worker)) }, () => {})
 
 /** Speak feedback aloud, or hand it to the user's screen reader (via the live region) in screen-reader mode
- *  so the two voices never talk over each other. Resolves when speech ends: false if the browser could not speak
+ *  so the two voices never talk over each other. Resolves when speech ends: false if nothing here could speak
  *  and the text was announced instead. */
 export function speak(text: string, o: SpeakOptions): Promise<boolean> {
   if (!text) return Promise.resolve(true)
-  if (o.screenReaderMode || !('speechSynthesis' in window)) { announce(text); return Promise.resolve(o.screenReaderMode) }
+  if (o.screenReaderMode) { announce(text); return Promise.resolve(true) }
+  if (!appVoice) return speakOnDevice(text, o.rate)
+  return appVoice.say(text, o.rate).then((said) => {
+    if (said !== 'failed') { failures = 0; return true }
+    if (++failures === 2) appVoice = null // too slow or broken here: do not make the student wait again
+    return speakOnDevice(text, o.rate)
+  })
+}
+
+function speakOnDevice(text: string, rate: number): Promise<boolean> {
+  if (!('speechSynthesis' in window)) { announce(text); return Promise.resolve(false) }
   window.clearTimeout(watchdog)
   // Chrome can silently drop an utterance queued right after cancel(), so only cancel real speech.
   if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel()
   const u = new SpeechSynthesisUtterance(text)
-  const lang = LANG[o.language] ?? 'en-IN'
   const voices = speechSynthesis.getVoices()
-  // Many systems have no en-IN/hi-IN/kn-IN voice; asking for one then fails. Fall back to the browser's default voice.
-  u.voice = voices.find((v) => v.lang === lang) ?? voices.find((v) => v.lang.startsWith(lang.slice(0, 2))) ?? voices.find((v) => v.default) ?? null
-  u.lang = u.voice?.lang ?? lang
-  u.rate = o.rate
+  // Many systems have no en-IN voice; asking for one then fails. Fall back to the browser's default voice.
+  u.voice = voices.find((v) => v.lang === 'en-IN') ?? voices.find((v) => v.lang.startsWith('en')) ?? voices.find((v) => v.default) ?? null
+  u.lang = u.voice?.lang ?? 'en-IN'
+  u.rate = rate
   playing.add(u) // Chrome garbage-collects unreferenced utterances and never fires onend
   return new Promise((resolve) => {
     const finish = (spoken: boolean) => {
@@ -47,6 +62,7 @@ let watchdog: number | undefined
 const playing = new Set<SpeechSynthesisUtterance>()
 
 export function stopSpeaking() {
+  appVoice?.stop()
   window.clearTimeout(watchdog)
   if ('speechSynthesis' in window) speechSynthesis.cancel()
 }

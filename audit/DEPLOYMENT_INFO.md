@@ -5,4 +5,4 @@
 - **Required Environment Variables (Names Only):**
   - INVIGILATOR_PASSCODE_HASH
   - ANTHROPIC_API_KEY (optional — falls back cleanly to offline deterministic command rules)
-  - WISPR_API_KEY (optional — falls back cleanly to mock/browser dictation)
+  - WISPR_API_KEY (optional — speech runs on the student's device; this is only a fallback)

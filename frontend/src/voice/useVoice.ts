@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { announce } from '../lib/a11y'
 import { defaultDeps, VoiceEngine, type EngineDeps } from './engine'
+import type { SpeechContext } from './tidy'
 import type { EngineStatus } from './types'
 
 /** Hold-to-talk voice capture. `release()` resolves with the final transcript (or null on failure). */
@@ -26,10 +27,11 @@ export function useVoice(sid: string, deps?: EngineDeps) {
     return () => { unsub(); window.removeEventListener('online', on); window.removeEventListener('offline', off); engine.abort() }
   }, [engine])
 
-  const press = useCallback(() => {
+  /** `context`: what is being dictated; without it, plain sentences. */
+  const press = useCallback((context?: SpeechContext) => {
     if (starting.current || engine.busy) return
     setError(null); setPartial(''); setHolding(true)
-    starting.current = engine.begin(setPartial).catch((e: Error) => {
+    starting.current = engine.begin(setPartial, context).catch((e: Error) => {
       setError(e.message); setHolding(false); announce(e.message)
       throw e
     })

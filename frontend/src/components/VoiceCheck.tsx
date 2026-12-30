@@ -24,7 +24,7 @@ export function VoiceCheck({ sid }: { sid: string }) {
   return (
     <Section id="voice-check" title="Microphone check" description="Hold the button (or hold Space) and speak a sentence. Nothing said here is saved.">
       <VoiceStatus status={v.status} />
-      {v.config && <Notice tone="warn"><p>{v.config.disclosure}</p>{v.config.language_note && <p className="mt-1">{v.config.language_note}</p>}</Notice>}
+      {v.config && <Notice tone={v.status.provider === 'local' ? 'ok' : 'warn'}><p>{v.config.disclosure}</p></Notice>}
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"

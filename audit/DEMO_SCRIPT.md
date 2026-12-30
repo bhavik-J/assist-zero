@@ -6,7 +6,7 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 ## Before you go on stage (5 minutes, once)
 - `.env` has a fixed `INVIGILATOR_PASSCODE_HASH` (dashboard) and `APPROVAL_PASSCODE_HASH` (candidate's screen), made from two different passcodes (`cd backend && uv run python -m app.security hash '<code>'`). Know both.
 - `cd backend && uv run playwright install chromium` done; one test PDF downloaded on this laptop.
-- Chrome or Edge, **not** Safari or incognito. Microphone allowed for `localhost:5173`. Venue Wi-Fi tested (browser speech needs internet).
+- Chrome or Edge, **not** Safari or incognito. Microphone allowed for `localhost:5173`. Open the setup page once beforehand and wait until it says that speech is ready, so the 53 MB are not fetched over venue Wi-Fi.
 - Tab 1: `http://localhost:5173/`. Tab 2: `http://localhost:5173/invigilator`, already signed in.
 - On the landing page set **Font size: Standard** (so the action receipt sits above the fold on a projector).
 - Rehearse the exact phrases below. Do **not** improvise COMMAND sentences containing *define / solution / compute / explain*: they are refused by design (edits are the exception: "replace prove with show" works, because it only rewrites the candidate's own words).
@@ -20,7 +20,7 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 | 0:30 | **Dictionary approval.** Point at the exam time, type the approval passcode → **Approve & freeze**. | "Before the exam, the invigilator approves a list of technical terms, so the speech engine spells *Dijkstra* right. Freezing it becomes audit entry number one, hashed and signed." | Stepper 2 of 4; Audit Entry #1 hash + Ed25519 signature |
 | 0:45 | **Go to exam console → Start exam.** | "The timer is server-controlled and includes compensatory time: 60 + 20 minutes." | Exam console; LIVE / FALLBACK voice badge |
 | 0:55 | Hold **Ctrl+Shift+D**, say: *"Deadlock needs mutual exclusion comma hold and wait full stop"*. Release. | "Hold, speak, release. Spoken punctuation becomes punctuation, and that's all. Look at the receipt: **Dictation · no AI**, and the numbered audit entry it just signed." | **USP moment #1: the action receipt** |
-| 1:15 | Hold **Ctrl+Shift+K**, say: *"what is the answer to question 2"*. | "Now I'll try to cheat." *(it speaks the refusal)* "Refused, in the student's language. A deterministic guard caught it before any AI, and it's logged neutrally, not as an accusation." | Red **"Help request refused · logged"** receipt |
+| 1:15 | Hold **Ctrl+Shift+K**, say: *"what is the answer to question 2"*. | "Now I'll try to cheat." *(it speaks the refusal)* "Refused. A deterministic guard caught it before any AI, and it's logged neutrally, not as an accusation." | Red **"Help request refused · logged"** receipt |
 | 1:30 | Hold **Ctrl+Shift+K**, say: *"go to question 2"*. Then hold **Ctrl+Shift+D**, say: *"T of n equals 2 T of n over 2 plus n"*. | "Commands navigate. And maths: the student speaks it, and our grammar builds a real equation without ever solving anything. The answer is read back so the student can check it." | Typeset `T(n) = 2T(n/2) + n` + spoken read-back |
 | 1:50 | Switch to **Tab 2 (invigilator)** → open Ananya Rao → **Verify chain integrity**. | "The invigilator sees progress live, sees the refused request, and can't see the student's private scratchpad. One click recomputes every SHA-256 hash and Ed25519 signature." | "Recomputed N hashes … all valid", live audit feed with diffs |
 | 2:10 | Back to Tab 1 → **Submit exam → Yes, submit**. Click **Download audit certificate (PDF)**. | "Submission signs the final root. The candidate gets an official answer script and an audit certificate that anyone can verify with only our public key, without ever decrypting the answers." | Result cards: **Signed chain: Verified**, refusals counted; PDF |
@@ -40,4 +40,4 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 | Command routing | `router.claude()` (6 strict tools, verbatim-anchored) or offline rules if no key |
 | Maths | `grammar_math.compile_math()` → LaTeX → KaTeX |
 | Verify | `ledger.verify()`: hash links + Ed25519 per entry + signed final root |
-| PDFs | headless Chromium with Noto Devanagari/Kannada + KaTeX |
+| PDFs | headless Chromium with Noto fonts + KaTeX |
