@@ -24,8 +24,8 @@ voice to Google. Read-back uses whatever voice the browser has.
 7. **Extras.** Wispr Flow and Claude stay, and only run if their keys are set.
 
 ## Limits we accept
-- In a test with 102 computer-voice recordings of exam phrases, 83 came out exactly as if typed (finished app, 192
-  recordings: 149). It has not been tested with real students yet.
+- In a test with 102 computer-voice recordings of exam phrases, 83 came out exactly as if typed (finished app, 294
+  recordings: 227). It has not been tested with real students yet.
 - The app's voice needs eSpeak NG (GPL-3.0) to turn text into sounds.
 
 ## Not included

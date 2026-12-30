@@ -240,7 +240,7 @@ Every other setting is described in [`.env.example`](.env.example).
 
 ## Speech: what to expect
 
-* **Accuracy.** In a test with 192 computer-voice recordings of exam phrases, 78% came out exactly as if typed: maths 87%, commands 84%, essay sentences 69% and code 67%. Most misses are a single wrong word, such as "weight" for "wait". It has not been tested with real students yet, so try it with your own voice first.
+* **Accuracy.** In a test with 294 computer-voice recordings of exam phrases, 77% came out exactly as if typed: maths 83%, commands 84%, essay sentences 71% and code 68%. Most misses are a single wrong word, such as "weight" for "wait". It has not been tested with real students yet, so try it with your own voice first.
 * **Speed.** On one processor core, words are in the answer about a second after the key is released, even after 40 seconds of speech.
 * **Browsers.** Chrome or Edge, Safari 16.4 or later, Firefox 114 or later. Others use the fallbacks.
 * **Downloads.** Hosted sites fetch the speech files from this public repository on GitHub, because 53 MB per new student would soon use up the free plans of Render (5 GB a month) and Netlify. If GitHub cannot be reached, the site's own copy is used. A local copy of the project always uses its own files.

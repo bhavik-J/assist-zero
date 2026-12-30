@@ -60,7 +60,7 @@ The previous AI-generated version of this file is in git history: `git show 8913
 - **Simple:** "The microphone only listens while you hold the key. Your voice is turned into text on your own device and never leaves it. We never record or store audio."
 - **Technical:** "An AudioWorklet captures the mic, which is resampled to 16 kHz mono and passed to tinyasr, an INT4 Zipformer model in WebAssembly, in a Web Worker. The approved word list biases its beam search. A deterministic clean-up undoes the punctuation and written forms it adds, so our maths and code grammars get the words as spoken. If it cannot run, Wispr Flow (with a key) or the browser's Web Speech API takes over, for the same utterance if one cannot start. A state machine shows CONNECTING/LIVE/FALLBACK/OFFLINE/ERROR, and keyboard typing always works."
 - **One-liner:** "Speech recognition and the voice run on the student's own device, with automatic fallbacks."
-- *Be ready to show the status line: it says "LIVE On this device" or names the fallback in use. Say that accuracy was measured with computer voices (78% of 192 exam phrases exactly right), not yet with real students.*
+- *Be ready to show the status line: it says "LIVE On this device" or names the fallback in use. Say that accuracy was measured with computer voices (77% of 294 exam phrases exactly right), not yet with real students.*
 
 ## 7. Math & code formatting (grammars)
 
