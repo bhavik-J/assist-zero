@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     database_url: str = ""  # empty -> SQLite fallback
     sqlite_path: Path = BACKEND_DIR / "assist_zero.db"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Folder with the real papers (JSON). The repository is public, so they must never be in it.
+    papers_dir: str = ""
 
     # base64 of the 32-byte raw Ed25519 private key; empty -> generated into key_dir on first run
     audit_signing_key: str = ""

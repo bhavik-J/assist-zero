@@ -56,6 +56,27 @@ def test_a_spelled_word_is_read_back_letter_by_letter_and_recorded(client, exam)
     assert r["answer"]["content"] == "it was" and r["speech"] == "Replaced 'is' with 'was'. was: W, A, S"
 
 
+def typed(client, sid, qid, text):
+    assert client.put(f"/api/sessions/{sid}/answers/{qid}", json={"content": text}).status_code == 200
+
+
+def test_an_edit_changes_nothing_else_in_a_language_paper(client, exam):
+    """Regression: every edit by voice also tidied the candidate's own punctuation in the whole answer."""
+    typed(client, exam, "Q1", "He left .  She was tired ,and sad")
+    assert say(client, exam, "command", "Q1", "replace sad with happy")["answer"]["content"] == "He left .  She was tired ,and happy"
+
+
+@pytest.mark.parametrize("old,said,new", [
+    ("he was tired, but he walked", "delete tired", "he was, but he walked"), ("he was very tired", "delete very", "he was tired"),
+    ("well then he left", "delete well", "then he left"), ("he left early", "delete early", "he left"),
+    ("he left and she stayed", "replace and with full stop", "he left. she stayed"),
+    ("he left and she stayed", "replace and with new paragraph", "he left\n\nshe stayed"),
+])
+def test_an_edit_leaves_no_odd_space_behind(client, exam, old, said, new):
+    typed(client, exam, "Q1", old)
+    assert say(client, exam, "command", "Q1", said)["answer"]["content"] == new
+
+
 def test_no_ai_and_no_other_help(client, exam, monkeypatch):
     claude = FakeClaude([])
     with SessionLocal() as db:
@@ -74,6 +95,19 @@ def test_the_answer_sheet_tells_the_students_spelling_from_the_softwares(client,
         page = pdf.answer_script_html(db, db.get(ExamSession, exam))
     assert "the definite answer is <u>necessary</u> &lt;<u>realy</u>&gt;" in page
     assert "Underlined words" in page and "Language paper" in page
+
+
+def test_moving_the_softwares_words_does_not_make_them_the_students(client, exam):
+    """Regression: cut and paste are edits on the keyboard, so words the software had spelled were underlined as the candidate's."""
+    say(client, exam, "dictate", "Q1", "it was necessary")
+    say(client, exam, "command", "Q1", "note beautiful")  # "read my scratchpad" shows it on the screen
+    typed(client, exam, "Q3", "beautiful")
+    typed(client, exam, "Q1", "it was")  # cut
+    typed(client, exam, "Q1", "it was necessary indeeed")  # pasted, and a word typed after it
+    typed(client, exam, "Q2", "necessary")  # pasted into another answer
+    with SessionLocal() as db:
+        page = pdf.answer_script_html(db, db.get(ExamSession, exam))
+    assert "it was necessary <u>indeeed</u>" in page and "<u>necessary</u>" not in page and "<u>beautiful</u>" not in page
 
 
 def test_rough_work_moves_into_the_answer_unchanged(client, exam):
@@ -101,17 +135,43 @@ def test_marks_work_with_the_command_key_too(client, started):
     say(client, started, "dictate", "Q1", "It is a heap")
     assert say(client, started, "command", "Q1", "Full stop. Next paragraph.")["answer"]["content"] == "It is a heap.\n\n"
     assert say(client, started, "command", "Q1", "next question")["navigate_to"] == "Q2"
-    assert say(client, started, "command", "Q2", "comma")["answer"]["content"] == ""  # maths has no commas to say
+    for other in ("Q2", "Q3"):  # maths has no commas to say, and in code they would become words
+        assert say(client, started, "command", other, "comma")["answer"]["content"] == ""
 
 
 @pytest.mark.parametrize("said,left", [
-    ("delete last word", "First one. Second"), ("delete the last sentence", "First one."), ("remove my last line", "First one."),
+    ("delete last word", "First one. Second"), ("delete the last sentence", "First one."),
     ("delete the last paragraph", "First one."), ("delete one", "First. Second bit.")])
 def test_deleting_from_the_end(client, started, said, left):
     client.put(f"/api/sessions/{started}/answers/Q1", json={"content": "First one.\n\nSecond bit." if "First one." == left else "First one. Second bit."})
     assert say(client, started, "command", "Q1", said)["answer"]["content"] == left
     client.put(f"/api/sessions/{started}/answers/Q1", json={"content": ""})
     say(client, started, "command", "Q1", "delete last word", status=422)
+
+
+@pytest.mark.parametrize("said", ["delete last sentence", "remove my last line"])
+def test_a_whole_answer_is_not_deleted_by_mistake(client, exam, said):
+    """Regression: without a full stop to show where the last sentence begins, the whole answer was deleted."""
+    text = "last summer my family went to the hills it was cold"
+    say(client, exam, "dictate", "Q1", text)
+    assert "nothing was deleted" in say(client, exam, "command", "Q1", said, status=422)["detail"]
+    assert say(client, exam, "command", "Q1", "delete last word")["answer"]["content"] == text.removesuffix(" cold")
+
+
+def test_a_finished_sentence_can_be_deleted_even_if_it_is_the_only_one(client, exam):
+    say(client, exam, "dictate", "Q1", "it was cold full stop")
+    assert say(client, exam, "command", "Q1", "delete last sentence")["answer"]["content"] == ""
+
+
+def test_a_new_line_begins_a_new_paragraph(client, exam):
+    """Regression: a letter has single line breaks, so "delete last paragraph" deleted all of it."""
+    say(client, exam, "dictate", "Q1", "the principal new line city school new line I was ill full stop")
+    assert say(client, exam, "command", "Q1", "delete last paragraph")["answer"]["content"] == "the principal\ncity school"
+
+
+def test_the_last_line_of_code_can_be_deleted(client, started):
+    typed(client, started, "Q3", "a = 1\nb = 2\nc = 3\n")
+    assert say(client, started, "command", "Q3", "delete last line")["answer"]["content"] == "a = 1\nb = 2"
 
 
 def test_marks_can_be_named_in_an_edit(client, exam):

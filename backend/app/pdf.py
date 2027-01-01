@@ -13,12 +13,13 @@ import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
+from cryptography.exceptions import InvalidTag
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import executor, ledger
+from . import crypto, executor, ledger
 from .config import BACKEND_DIR, settings
 from .grammar_math import compile_math
 from .integrity import WORD
@@ -103,15 +104,19 @@ def _common(s: ExamSession) -> list[tuple[str, object]]:
 
 
 def _own_words(db: Session, s: ExamSession) -> dict[str, set[str]]:
-    """By question: the words whose spelling is the candidate's own, spelled letter by letter or typed."""
-    own: dict[str, set[str]] = defaultdict(set)
+    """By question: the words whose spelling is the candidate's own, spelled letter by letter or typed. A word that the software
+    had written anywhere before does not count as typed, because it can be cut or copied from there."""
+    own, heard = defaultdict(set), set()
     find = lambda lines: {w for x in lines for w in WORD.findall(x.casefold())}  # noqa: E731
     for entry in ledger.entries(db, s.id):
         p = ledger.decrypt_payload(entry)
-        own[p.get("question_id")] |= find(p.get("spelled", []))
+        spelled, lines = find(p.get("spelled", [])), p.get("diff", "").split("\n")[2:]  # after the two header lines
+        added = find(x[1:] for x in lines if x[:1] == "+") - find(x[1:] for x in lines if x[:1] == "-")
         if entry.event_type == "KEYBOARD_EDIT":
-            lines = p["diff"].split("\n")[2:]  # after the two header lines
-            own[p["question_id"]] |= find(x[1:] for x in lines if x[:1] == "+") - find(x[1:] for x in lines if x[:1] == "-")
+            own[p["question_id"]] |= added - heard
+        else:
+            own[p.get("question_id")] |= spelled
+            heard |= (added | find([p.get("scratchpad_text", "")])) - spelled
     return own
 
 
@@ -131,8 +136,8 @@ def answer_script_html(db: Session, s: ExamSession) -> str:
            f'<p class="sub">{e(executor.exam_or_404(s.exam_id)["title"])}</p>', meta_table(_common(s))]
     if own is not None:
         out.append('<p class="muted"><u>Underlined words</u> were spelled by the candidate, letter by letter or on the keyboard. '
-                   "All other words were spoken. Their spelling comes from the speech software, which can also change a word's ending "
-                   '("has" to "have"), so they show nothing about the candidate\'s spelling. Punctuation and capital letters are the '
+                   "The speech software wrote all other words at least once in this exam, so they show nothing about the candidate's "
+                   'spelling. It can also change a word\'s ending ("has" to "have"). Punctuation and capital letters are the '
                    'candidate\'s own, except in "I" and in abbreviations.</p>')
     for q in executor.questions(s):
         a = executor.answer(db, s.id, q["id"])
@@ -167,9 +172,7 @@ def answer_script_html(db: Session, s: ExamSession) -> str:
 
 
 def certificate_html(db: Session, s: ExamSession) -> str:
-    rows = ledger.entries(db, s.id)
-    final = {"root_hash": s.final_root_hash, "signature": s.final_signature} if s.final_root_hash else None
-    v = ledger.verify(s.id, [ledger.row_dict(r) for r in rows], ledger.public_key_b64(), final)
+    rows, v = ledger.entries(db, s.id), ledger.verify_session(db, s)
     payloads = [(r, ledger.decrypt_payload(r)) for r in rows]
     counts = Counter(r.event_type for r in rows)
     routers = Counter(p.get("router") or p.get("mode") for r, p in payloads if r_is_action(r))
@@ -197,8 +200,8 @@ def certificate_html(db: Session, s: ExamSession) -> str:
                         ("Signing public key (Ed25519)", ledger.public_key_b64()), ("Frozen dictionary hash", s.dictionary_hash),
                         ("Entries verified", f'{v["entries_checked"]} (hash links + signatures)')], mono=True),
             "<h2>Independent verification</h2><ol>"
-            f"<li>Obtain the audit bundle for session <span class=\"hash\">{e(s.id)}</span> "
-            "(<span class=\"hash\">GET /api/sessions/&lt;id&gt;/audit/export</span>, saved as <span class=\"hash\">bundle.json</span>).</li>"
+            f"<li>On the invigilator dashboard, open session <span class=\"hash\">{e(s.id)}</span>, choose \"Download signed audit log\" "
+            "and save it as <span class=\"hash\">bundle.json</span>.</li>"
             "<li>Install the only dependency: <span class=\"hash\">pip install cryptography</span>.</li>"
             "<li>Run <span class=\"hash\">python verify_audit.py bundle.json --public-key &lt;key above&gt;</span>, using the key "
             "published by the exam authority rather than the copy inside the bundle.</li>"
@@ -247,31 +250,45 @@ _one_render = threading.Lock()
 _queue = threading.BoundedSemaphore(8)  # a waiting download holds one of the 40 request threads; running exams need the rest
 
 
-def document(db: Session, s: ExamSession, kind: str) -> Document:
+def _stored(db: Session, s: ExamSession, kind: str) -> bytes | None:
+    """The copy made earlier. It was encrypted for this exam and this kind only, so one put there by somebody else is not used."""
+    if d := db.get(Document, (s.id, kind)):
+        try:
+            return base64.b64decode(crypto.decrypt(d.content, f"{s.id}|{kind}"))
+        except (InvalidTag, ValueError):
+            db.delete(d)
+            db.commit()
+    return None
+
+
+def document(db: Session, s: ExamSession, kind: str) -> bytes:
     """Render once after submission, then serve the persisted (encrypted-at-rest) copy."""
     if s.status != "submitted":
         raise executor.ActionError("PDFs are generated after the exam is submitted.")
-    d = db.get(Document, (s.id, kind))
-    if d is None:
+    content = _stored(db, s, kind)
+    if content is None:
         db.commit()  # gives the database connection back while waiting, for the same reason
         if not _queue.acquire(blocking=False):
             raise executor.ActionError("Other PDFs are being made right now. Please try again in a minute.", 429)
         try:
             with _one_render:
-                d = db.get(Document, (s.id, kind)) or _make(db, s, kind)
+                content = _stored(db, s, kind) or _make(db, s, kind)
         finally:
             _queue.release()
-    return d
+    return content
 
 
-def _make(db: Session, s: ExamSession, kind: str) -> Document:
+def _make(db: Session, s: ExamSession, kind: str) -> bytes:
+    if kind == "answer-script" and (errors := ledger.verify_session(db, s)["errors"]):
+        raise executor.ActionError("The answer script is not printed, because this exam does not match its signed record: "
+                                   f"{'; '.join(x['reason'] for x in errors[:3])}.")
     body = answer_script_html(db, s) if kind == "answer-script" else certificate_html(db, s)
     pdf = render(body, f"{KINDS[kind]} - {s.candidate_name}")
-    d = Document(session_id=s.id, kind=kind, sha256=ledger.sha256_hex(pdf), content=base64.b64encode(pdf).decode())
-    db.add(d)
+    db.add(Document(session_id=s.id, kind=kind, sha256=ledger.sha256_hex(pdf),
+                    content=crypto.encrypt(base64.b64encode(pdf).decode(), f"{s.id}|{kind}")))
     try:
         db.commit()
     except IntegrityError:  # another server process stored its copy first; serve that one so both match
         db.rollback()
-        d = db.get(Document, (s.id, kind))
-    return d
+        return _stored(db, s, kind) or pdf
+    return pdf

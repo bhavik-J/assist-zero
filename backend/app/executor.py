@@ -17,7 +17,7 @@ from .grammar_math import compile_math
 from .grammar_prose import MARKS_ONLY, compose, essay_text, join_prose, spell_out, spoken
 from .integrity import check as integrity
 from .integrity import WORD, find_verbatim, normalise
-from .models import Answer, ExamSession
+from .models import Answer, AuthSession, ExamSession
 from .router import Route, RouterUnavailable
 
 TYPE_LABEL = {"essay": "essay", "math": "mathematics", "code": "programming", "data": "data interpretation",
@@ -148,6 +148,9 @@ def start(db: Session, s: ExamSession) -> None:
                                      "question_ids": [q["id"] for q in questions(s)]})
 
 
+AFTER_SUBMIT = timedelta(minutes=15)  # to download the answer script; after that the next candidate can sit at this computer
+
+
 def submit(db: Session, s: ExamSession, by: str = "candidate") -> None:
     if s.status == "submitted":
         return
@@ -160,6 +163,8 @@ def submit(db: Session, s: ExamSession, by: str = "candidate") -> None:
     s.status, s.submitted_at = "submitted", now()
     s.final_root_hash = entry.entry_hash
     s.final_signature = ledger.sign(ledger.root_message(s.id, entry.entry_hash))
+    for a in db.scalars(select(AuthSession).where(AuthSession.exam_session_id == s.id)):
+        a.expires_at = min(_aware(a.expires_at), now() + AFTER_SUBMIT)
 
 
 # ---------------------------------------------------------------- DICTATE: bypasses Claude entirely
@@ -210,7 +215,7 @@ def _append(db: Session, s: ExamSession, q: dict, text: str, transcript: str, ro
     return _result(speech, route, q, a, seq, mode=mode, **extra)
 
 
-# ---------------------------------------------------------------- COMMAND: guard -> Claude -> validate -> execute
+# ---------------------------------------------------------------- COMMAND: guard -> rules, else Claude -> validate -> execute
 def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_client=None) -> dict:
     require_active(s)
     q = question(s, qid)
@@ -219,7 +224,7 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
         return done
     count = len(questions(s))
     off = router.offline(t, count)
-    if q["type"] in ("essay", "data", "code") and MARKS_ONLY.fullmatch(t):  # "full stop" with the wrong key is still clear
+    if q["type"] in ("essay", "data") and MARKS_ONLY.fullmatch(t):  # "full stop" with the wrong key is still clear
         off = ("append_answer", {"text": t})
     # An edit only rewrites the candidate's own words (like dictation, which the guard never reads): "replace prove
     # with show" is not a request for help.
@@ -227,21 +232,20 @@ def command(db: Session, s: ExamSession, qid: str, transcript: str, claude_clien
         return _malpractice(db, s, q, t, cat, "policy_guard")
 
     route, note = None, None
-    try:
-        if language_paper(s) or q["type"] == "mcq":
-            raise RouterUnavailable("AI commands are off in this paper")
-        name, args = router.claude(t, q["number"], q["type"], count, claude_client)
-        model = router.validated(name, args)
-        route = _anchor(Route(name, model.model_dump(), "claude"), t)
-    except RouterUnavailable as e:
-        note = str(e)
-        if "rejected" in note or "verbatim" in note:
-            _log(db, s, "COMMAND_REJECTED", {"router": "claude", "reason": note, "transcript": t, "question_id": q["id"]})
-    if route is None and off:
+    if off:  # before Claude, which can take many seconds, or never answer: a class of waiting candidates would block the server
         route = _anchor(Route(off[0], router.validated(*off).model_dump(), "offline_rules"), t, strict=False)
+    elif not language_paper(s) and q["type"] != "mcq":  # no AI in those papers
+        try:
+            name, args = router.claude(t, q["number"], q["type"], count, claude_client)
+            route = _anchor(Route(name, router.validated(name, args).model_dump(), "claude"), t)
+        except RouterUnavailable as e:
+            note = str(e)
+            if "rejected" in note or "verbatim" in note:
+                _log(db, s, "COMMAND_REJECTED", {"router": "claude", "reason": note, "transcript": t, "question_id": q["id"]})
     if route is None:
         seq = _log(db, s, "COMMAND_UNRECOGNISED", {"transcript": t, "question_id": q["id"], "router_note": note})
-        return _result("Command not recognised. Nothing was changed.", None, q, answer(db, s.id, q["id"]), seq,
+        how = " To choose, say option and the letter, for example option B." if q["type"] == "mcq" else ""
+        return _result(f"Command not recognised. Nothing was changed.{how}", None, q, answer(db, s.id, q["id"]), seq,
                        router_note=note)
     if route.tool == "flag_malpractice_attempt":
         return _malpractice(db, s, q, t, route.args["category"], route.router)
@@ -350,13 +354,25 @@ def _navigate(db: Session, s: ExamSession, q: dict, route: Route) -> dict:
     return _result(speech, route, target, answer(db, s.id, target["id"]), seq, navigate_to=target["id"])
 
 
+def _put(left: str, right: str) -> str:
+    """Joins the two sides of an edit without the space that it leaves over. The rest of the answer stays as it is."""
+    if left.endswith(" ") and re.match(r"[\s)”]|[.,?!;:](?!\d)|$", right):
+        left = left[:-1]
+    elif left[-1:] in ("", "\n", "(", "“"):
+        right = right.removeprefix(" ")
+    return left + right
+
+
 def _edit(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -> dict:
     a = answer(db, s.id, q["id"])
     old, args, spelled = a.content, route.args, []
     if args["last"]:
         if not old.strip():
             raise ActionError("Your answer is empty. Nothing was deleted.", 422)
-        split = {"word": r"\s+", "sentence": r"(?<=[.?!])\s+|\n+", "line": r"\n", "paragraph": r"\n\n+"}[args["last"]]
+        if q["type"] in ("essay", "data") and (args["last"] == "line" or (
+                args["last"] == "sentence" and not re.search(r"[.?!]", old.strip().split("\n")[-1]))):
+            raise ActionError("I cannot tell where that begins, so nothing was deleted. Say delete last word, or delete last paragraph.", 422)
+        split = {"word": r"\s+", "sentence": r"(?<=[.?!])\s+|\n+", "line": r"\n", "paragraph": r"\n+"}[args["last"]]
         gone = re.split(split, old.strip())[-1]
         new = old.rstrip()[:-len(gone)].rstrip()
         speech = f"Deleted: {gone.strip().rstrip('.')}."
@@ -391,9 +407,9 @@ def _edit(db: Session, s: ExamSession, q: dict, route: Route, transcript: str) -
             raise ActionError(f"I could not find '{args['find']}' in your answer. Nothing was changed.", 422)
         if len(hits) > 1:
             raise ActionError(f"'{args['find']}' appears {len(hits)} times. Say more of the words so I can find the right one.", 422)
-        new = rx.sub(lambda _: repl, old)
-        new = re.sub(r"  +(?=\S)", " ", new) if not code else new
-        new = re.sub(r" +(?=[.,?!;:](?!\d))", "", new) if prose else new
+        at = rx.search(old)
+        left, right = old[:at.start()], old[at.end():]
+        new = left + repl + right if code else _put(_put(left, repl), right) if repl else _put(left, right)
         shown = spoken(repl) if language_paper(s) else repl if prose else args["replacement"]
         speech = f"Replaced '{args['find']}' with '{shown}'." if repl else f"Deleted '{args['find']}'."
         speech = " ".join([speech, *(f"{w}: {spell_out(w)}" for w in spelled)])
@@ -411,7 +427,13 @@ def _scratchpad(db: Session, s: ExamSession, q: dict, route: Route, transcript: 
     if action == "add":
         if not route.args["text"]:
             raise ActionError("Say what to add to the scratchpad.", 422)
-        a.scratchpad = join_prose(a.scratchpad, compose(route.args["text"], language_paper(s))[0], language_paper(s))
+        text = route.args["text"]
+        if q["type"] == "code":  # stays as spoken: it becomes code when it moves into the answer
+            a.scratchpad = f"{a.scratchpad} {text}".strip()
+        elif q["type"] == "math":  # like the answer: one expression per line
+            a.scratchpad = "\n".join(filter(None, [a.scratchpad, *re.split(r"(?i)\W*\b(?:new|next) line\b\W*", text)]))
+        else:
+            a.scratchpad = join_prose(a.scratchpad, compose(text, language_paper(s))[0], language_paper(s))
         payload["scratchpad_text"] = route.args["text"]  # private: redacted on the invigilator view
         speech = "Added to scratchpad."
     elif action == "read":

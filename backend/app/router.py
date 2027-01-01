@@ -1,4 +1,4 @@
-"""COMMAND routing: Claude as a restricted intent router, with a deterministic offline parser as fallback.
+"""COMMAND routing: a deterministic offline parser, and Claude as a restricted intent router for what it does not understand.
 
 Claude only ever sees the COMMAND transcript plus the question number/type. It never sees question text, answers,
 scratchpad or chart data, so it has nothing to "help" with, and the backend still validates every call it makes.
@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from . import tools
 from .config import settings
+from .grammar_prose import SAMPLES
 
 log = logging.getLogger("assist_zero.router")
 
@@ -68,7 +69,8 @@ _NTH = {w: "ABCDEF"[i] for i, ws in enumerate(("1 one first", "2 two second", "3
 _NAMED = {w: ws[0].upper() for ws in ("a ay eh", "b be bee", "c see sea", "d dee", "e ee", "f eff") for w in ws.split()} | _NTH
 _VERB = r"(?:(?:i )?(?:choose|select|pick|mark|tick)|(?:my |the )?answer(?: is)?|change(?: it| my answer)? to|it is|it's) "
 _WHICH = rf"(?:option|choice)(?: number)? (?P<named>{'|'.join(_NAMED)})"
-_CHOOSE = re.compile(rf"(?:{_VERB})?(?:the )?(?:{_WHICH}(?: for (?P<sample>\w+))?|(?P<nth>{'|'.join(_NTH)}) option)|(?:{_VERB})?(?P<letter>[a-f])")
+# A letter alone is no choice: a hesitating "eh" is heard as "A".
+_CHOOSE = re.compile(rf"(?:{_VERB})?(?:the )?(?:{_WHICH}(?: for (?P<sample>\w+))?|(?P<nth>{'|'.join(_NTH)}) option)|{_VERB}(?P<letter>[a-f])")
 _CLEAR = re.compile(r"(?:clear|remove|delete|erase|cancel)(?: my| the| this)?(?: answer| choice| option| selection)?|(?:un|de)select(?: it| that)?")
 _READ = re.compile(rf"(?:read|repeat|say)(?: me)?(?: all)?(?: the)? options?(?: again)?|(?:read|repeat|say|what is|what's) {_WHICH}(?: again)?")
 
@@ -80,7 +82,7 @@ def option(transcript: str) -> str | None:
         return ""
     if not (m := _CHOOSE.fullmatch(t)):
         return None
-    if m["sample"] and m["sample"][0] in "abcdef":  # "option B for ball": the word is heard better than the letter
+    if m["sample"] in SAMPLES and m["sample"][0] in "abcdef":  # "option B for ball": the word is heard better than the letter
         return m["sample"][0].upper()
     return _NAMED.get(m["named"]) or _NTH.get(m["nth"]) or m["letter"].upper()
 

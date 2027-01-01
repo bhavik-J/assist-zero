@@ -63,7 +63,7 @@ def test_simultaneous_downloads_serve_one_stored_copy(client, monkeypatch):
     """Regression: two downloads at once both rendered, and the second insert crashed with HTTP 500."""
     import base64
 
-    from app import pdf
+    from app import crypto, pdf
     from app.db import SessionLocal
     from app.models import Document
 
@@ -72,7 +72,8 @@ def test_simultaneous_downloads_serve_one_stored_copy(client, monkeypatch):
 
     def racing_render(body, title):  # the other request finishes rendering first and stores its copy
         with SessionLocal() as db:
-            db.add(Document(session_id=sid, kind="answer-script", sha256="0" * 64, content=base64.b64encode(b"%PDF-first").decode()))
+            db.add(Document(session_id=sid, kind="answer-script", sha256="0" * 64,
+                            content=crypto.encrypt(base64.b64encode(b"%PDF-first").decode(), f"{sid}|answer-script")))
             db.commit()
         return b"%PDF-second"
 
@@ -132,3 +133,24 @@ def test_queued_pdfs_leave_the_server_free_for_running_exams(client, monkeypatch
     [j.join() for j in jobs]
     assert [r.status_code for r in refused] == [429] * 2 and "try again" in refused[0].json()["detail"]
     assert sorted(r.status_code for r in out) == [200] * 8 + [429] * 2
+
+
+def test_a_stored_pdf_that_was_exchanged_in_the_database_is_made_again(client, monkeypatch):
+    """The stored copy is what gets marked. Another candidate's copy or a self-made one must not be handed out."""
+    import base64
+
+    from sqlalchemy import text
+
+    from app import pdf
+    from app.db import engine
+
+    mine, other = make_started(client), make_started(client)
+    monkeypatch.setattr(pdf, "render", lambda body, title: body.encode())
+    get = lambda sid: client.get(f"/api/sessions/{sid}/documents/answer-script.pdf").content.decode()  # noqa: E731
+    for sid in (mine, other):
+        client.post(f"/api/sessions/{sid}/submit")
+        assert sid in get(sid)
+    for fake in ("(SELECT content FROM documents WHERE session_id=:other)", f"'{base64.b64encode(b'%PDF-self-made').decode()}'"):
+        with engine.begin() as c:
+            c.execute(text(f"UPDATE documents SET content={fake} WHERE session_id=:mine"), {"mine": mine} | ({"other": other} if ":other" in fake else {}))
+        assert mine in get(mine)

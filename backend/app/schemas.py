@@ -77,6 +77,62 @@ class SessionOut(BaseModel):
     created_at: datetime
 
 
+class Bar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str
+    value: int | float
+
+
+class Chart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["bar"]
+    title: str
+    x_label: str
+    y_label: str
+    y_max: int | float = Field(gt=0)
+    series: list[Bar] = Field(min_length=1)
+
+
+class Question(BaseModel):
+    """One question in a paper file. Unknown fields are refused, because candidates' browsers get them all: an answer key, say."""
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    number: int
+    type: Literal["essay", "math", "code", "data", "mcq"]
+    marks: int | float
+    prompt: str
+    guidance: str = ""
+    language: str = ""
+    options: list[str] = []
+    chart: Chart | None = None
+    audio_description: str = ""
+
+    @model_validator(mode="after")
+    def options_fit(self):
+        if (self.type == "mcq") != (2 <= len(self.options) <= 6):
+            raise ValueError("a question of type mcq needs 2 to 6 options, the other types have none")
+        return self
+
+
+class Paper(BaseModel):
+    """A paper file: a sample in data/, or a real one in PAPERS_DIR."""
+    model_config = ConfigDict(extra="forbid")
+    exam_id: str = Field(min_length=1, max_length=64)
+    title: str
+    subject: str = Field(max_length=160)
+    kind: Literal["written", "mcq"] = "written"
+    language_paper: bool = False
+    duration_minutes: int = Field(ge=15, le=360)
+    syllabus_terms: list[str] = Field([], max_length=500)
+    questions: list[Question] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def numbered(self):
+        if [(q.number, q.id) for q in self.questions] != [(n, f"Q{n}") for n in range(1, len(self.questions) + 1)]:
+            raise ValueError("questions must have the numbers 1, 2, 3 ... and the ids Q1, Q2, Q3 ...")
+        return self
+
+
 class DictTerm(BaseModel):
     model_config = ConfigDict(extra="forbid")
     term: str = Field(max_length=80)

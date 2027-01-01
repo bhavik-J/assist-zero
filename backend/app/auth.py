@@ -20,8 +20,11 @@ from .models import AuthSession
 from .security import Lockout
 
 INV_COOKIE = "az_inv"
-login_lockout = Lockout(max_failures=5, window_s=900)
-approval_lockout = Lockout(max_failures=5, window_s=900)  # not shared: a right approval must not clear wrong dashboard guesses
+# A whole exam room can share one address, so a few wrong codes only lock the exam they were typed for. The address has a
+# limit too, because anybody can create an exam. Not one counter: a right approval must not clear wrong dashboard guesses.
+login_lockout = Lockout(max_failures=50, window_s=900)
+approval_lockout = Lockout(max_failures=5, window_s=900)  # by exam
+approval_address_lockout = Lockout(max_failures=50, window_s=900)
 log = logging.getLogger("assist_zero.auth")
 
 

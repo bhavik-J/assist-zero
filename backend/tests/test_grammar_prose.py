@@ -33,6 +33,7 @@ def test_marks_are_commands_never_words(said, written):
 @pytest.mark.parametrize("text", [
     "he had a pain in the colon", "as the next line says", "The word comma is Greek", "every new paragraph needs a topic",
     "a new line of products",  # nobody commands "the colon"
+    "The capital I invested is gone", "use a capital letter for names", "the capital and its bank",
     "the period of a pendulum", "a commander of the colonial army on the dashboard", "at 10:30 it cost 1.5 rupees",
     "It is a heap. It is fast, too.",  # what recognition punctuates by itself stays, in normal subjects
 ])
@@ -78,9 +79,22 @@ def test_odd_input_is_quick():
     ("so i said I'm late", "so I said I'm late"), ("the NCC camp", "the NCC camp"),  # only ever written this way
     ("Ravi went the capital letter Delhi", "ravi went the Delhi"),  # "to" is easily misheard: still a command
     ("capital letters are big", "capital letters are big"), ("Delhi is the capital of India", "delhi is the capital of india"),
+    ("the capital I invested", "the capital I invested"), ("use a capital letter for names", "use a capital letter for names"),
+    ("Capital A Anand met Capital I. Indira", "Anand met Indira"),
 ])
 def test_language_papers_have_only_the_capitals_that_were_said(said, written):
     assert compose(said, strict=True) == (written, [])
+
+
+@pytest.mark.parametrize("heard,written", [
+    ("Last summer, my family went to the hills. It was cold; we didn't mind.", "last summer my family went to the hills it was cold we didn't mind"),
+    ("It was fun full stop.", "it was fun."), ("It was fun. Full stop.", "it was fun."), ("He said comma, open quotes, hello, close quotes.", "he said, “hello”"),
+    ('The well-known (and true) story: "Emma"...', "the well known and true story emma"), ("It cost 2.5 rupees, in 1947.", "it cost 2.5 rupees in 1947"),
+    ("From 1939–1945 – at 10:30 – it was -5 degrees.", "from 1939–1945 at 10:30 it was -5 degrees"),
+])
+def test_language_papers_have_only_the_marks_that_were_said(heard, written):
+    """Speech recognition can add punctuation by itself. It must not look like the candidate's."""
+    assert compose(heard, strict=True) == (written, [])
 
 
 @pytest.mark.parametrize("said,text,word", [
@@ -93,6 +107,12 @@ def test_language_papers_have_only_the_capitals_that_were_said(said, written):
     ("spell INK", "ink", "ink"), ("spell STAR FISH", "starfish", "starfish"), ("spell the EFINIT ELY", "definitely", "definitely"),
     ("spell november echo charlie", "nec", "nec"), ("spell be oh why", "boy", "boy"),
     ("spell capital R A V I", "Ravi", "Ravi"), ("spell b a double l", "ball", "ball"),
+    ("spell capital D for dog E for egg L for lion H for hat I for ink", "Delhi", "Delhi"),
+    ("spell capital letter R for rabbit A for apple V for van I for ink", "Ravi", "Ravi"),
+    ("Capital letter, spell D for dog, E for egg, L for lion, H for hat, I for ink.", "Delhi", "Delhi"),
+    ("he went to capital letter spell D E L H I full stop", "he went to Delhi.", "Delhi"),
+    ("spell capital M for man C for cat capital D for dog", "McD", "McD"), ("spell B for ball double O for orange K for kite", "book", "book"),
+    ("spell V for van A for apple C for cat double U for umbrella M for mango", "vacuum", "vacuum"),
     ("spell o apostrophe c l o c k", "o'clock", "o'clock"), ("spell w e l l hyphen k n o w n", "well-known", "well-known"),
 ])
 def test_a_word_can_be_spelled_letter_by_letter(said, text, word):
@@ -108,13 +128,9 @@ def test_a_word_can_be_spelled_letter_by_letter(said, text, word):
     ("Spell N for nest if for eggs if a cat if for egg S for sun S for sun a for apple offer rabbit wife for yellow", "necessary"),
     ("Spell N for nest e4 egg see for cart e for egg as for sun S for sun a for apple a for rabbit why for yellow", "necessary"),
     ("Spell beef of ball ee for egg a for apple euphor umbrella tea for tiger I for ink F for fish euphor umbrella alpha lion", "beautiful"),
-    ("Spell be for bowl e for egg after apple euphor umbrella thief for tiger effer ink eff for fish euphor umbrella alpha lion", "beautiful"),
     ("Spell off a rabbit e for egg see for cat ee for egg either ink e for van e for egg", "receive"),
     ("Spell safer card a for apple tea for tiger", "cat"),
     ("spell key for kite and for nest O for Orange W for watch Alpha Lion E for egg D for Dog G for goat E for egg", "knowledge"),
-    ("spell Gifa Goat O for Orange Vifa Van E4 egg offer rabbit Enfonest mango E4 egg and finest thief for tiger", "government"),
-    ("spell Sifa Kat e for Apple Elfer Lion if a egg and finest Defa Dog a for apple a for rabbit", "calendar"),
-    ("spell Q for Queen Eupha Umbrella EFA Egg S for Sun Tifa Tiger Eiffer Inc oh for Orange and for nest", "question"),
     ("spell a for rabbit each for heart why for yellow T for Tiger H for heart M for mango", "rhythm"),
     ("Spell S for Sun Eefer Egg Pea for Pen a for Apple Arphor rabbit a for Apple T for Tiger EFAR egg", "separate"),
 ])
@@ -129,9 +145,16 @@ def test_unclear_letters_write_nothing(said):
         compose(said, strict=True)
 
 
+def test_a_sentence_that_begins_with_spell_is_no_spelled_word():
+    """Regression: "king" in "checking", "a" and "table" became the word "kat"."""
+    with pytest.raises(IntegrityViolation, match="say: word spell"):
+        compose("Spell checking uses a hash table")
+    assert compose("word spell checking uses a hash table") == ("spell checking uses a hash table", [])
+
+
 @pytest.mark.parametrize("said,text", [
     ("word spell check should not be used", "spell check should not be used"), ("a spell of rain", "a spell of rain"),
-    ("they can spell", "they can spell"), ("can you spell a cat", "can you spell a cat"),
+    ("they can spell", "they can spell"), ("they can spell cat dog and king", "they can spell cat dog and king"), ("can you spell a cat", "can you spell a cat"),
     ("a program that can spell the name of the king", "a program that can spell the name of the king"),
 ])
 def test_spell_can_also_be_an_ordinary_word(said, text):

@@ -124,8 +124,9 @@ def test_integrity_check_rejects_unspoken_words():
         check("deadlock", "deadlock requires mutual exclusion", "requires")
 
 
-def test_claude_timeout_falls_back_to_offline_rules(client):
-    """SIMULATED Claude timeout: the command still executes via the deterministic offline parser."""
+def test_claude_is_only_asked_when_the_rules_do_not_understand(client):
+    """Regression: every command asked Claude first. While Claude was silent, each took 17 s, and a class of them blocked the
+    server for everyone. SIMULATED timeout."""
     import anthropic
     import httpx2
 
@@ -136,11 +137,15 @@ def test_claude_timeout_falls_back_to_offline_rules(client):
 
     class TimeoutClaude(FakeClaude):
         def _create(self, **kw):
+            self.calls.append(kw)
             raise anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
 
-    sid = make_started(client)
+    sid, claude = make_started(client), TimeoutClaude([])
     with SessionLocal() as db:
-        r = executor.command(db, db.get(ExamSession, sid), "Q1", "go to question 3", TimeoutClaude([]))
+        say = lambda text: executor.command(db, db.get(ExamSession, sid), "Q1", text, claude)  # noqa: E731
+        r = say("go to question 3")
+        assert r["router"] == "offline_rules" and r["navigate_to"] == "Q3" and claude.calls == []
+        r = say("please bring me to the one after this")
+        assert len(claude.calls) == 1 and "not recognised" in r["speech"] and r["router_note"] == "Claude timed out"
         db.commit()
-    assert r["router"] == "offline_rules" and r["navigate_to"] == "Q3" and r["router_note"] == "Claude timed out"
     assert router.status()["state"] == "ERROR"

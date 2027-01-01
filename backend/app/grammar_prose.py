@@ -32,7 +32,8 @@ _ARTICLE = r"\b(?:[Tt]he|[Tt]his|[Ee]ach|[Ee]very)(?:\s+word)?\s+|\b[Aa]\s+(?=ne
 _MARK = re.compile(rf"(?P<lead>[\s,.;:?!…-]*+)(?:(?P<article>{_ARTICLE})|\b(?P<word>[Ww]ord){_GAP})?"
                    rf"(?P<phrase>(?i:\b(?:{_PHRASES})\b))(?P<trail>[,.;:?!…-]*)")
 MARKS_ONLY = re.compile(rf"(?i:(?:(?:{re.sub(r'[?]P<[a-z0-9]+>', '?:', _PHRASES)})(?:{_GAP}|$))+)")
-_CAPITAL = re.compile(rf"(?i)\bcapital(?: letter{_GAP}(?=\w)| (\w){_GAP}(?=\1))")
+# "capital letter Ravi" or "capital R Ravi". "The capital I invested" and "use a capital letter" are ordinary words.
+_CAPITAL = re.compile(rf"(?i)(?<!\ba )\bcapital(?: letter{_GAP}(?=\w)| ([b-hj-z]){_GAP}(?=\1)| ([ai]){_GAP}(?=\2)(?-i:(?=[AI])))")
 
 
 def _write(m: re.Match) -> str:
@@ -78,7 +79,7 @@ _SOUNDS = dict(pair.split(":") for pair in "be:b bee:b see:c sea:c dee:d the:d e
 _NATO = set("alpha alfa bravo charlie delta echo foxtrot golf hotel india juliet juliett kilo lima mike november oscar papa quebec "
             "romeo sierra tango uniform victor whiskey whisky xray yankee zulu".split())
 # "H for hat": these words are recognised far better than single letters, even where the "for" is garbled ("off a rabbit").
-_SAMPLES = set("apple ant aeroplane ball bat boy bowl bombay bus bag banana cat cart card cow cup car dog doll donkey delhi duck drum egg "
+SAMPLES = set("apple ant aeroplane ball bat boy bowl bombay bus bag banana cat cart card cow cup car dog doll donkey delhi duck drum egg "
                "elephant engine ear fish fan frog flag father goat girl grapes gun hat heart hen house horse ink inc india igloo ice jug joker "
                "jam jar kite king kangaroo lion lemon leaf lamp london monkey mango man moon mother nest nancy nose net orange "
                "owl ox onion parrot pen pot pencil queen rabbit rat rose ring sun sugar ship snake star tiger table tree umbrella "
@@ -94,35 +95,36 @@ def _letter(token: str) -> str | None:
     return _SOUNDS.get(token.lower())
 
 
-def _samples(tokens: list[str]) -> str | None:
-    """The letters of "H for hat, O for orange", if that is how the word was spelled."""
+def _samples(tokens: list[str]) -> list[str] | None:
+    """The letters of "H for hat, double O for orange", if that is how the word was spelled. "capital" and "double" stay."""
     def is_sample(i: int) -> bool:
         if not 0 <= i < len(tokens) or tokens[i].isupper():
             return False
         w = tokens[i].lower()
-        return w in _SAMPLES or w.removesuffix("s") in _SAMPLES or (
+        return w in SAMPLES or w.removesuffix("s") in SAMPLES or (
             i > 1 and bool(_FOR.match(tokens[i - 1])) and _letter(tokens[i - 2]) == w[0])
 
     # As heard: "Kat" for "cat", and "Enfonest" for "N for nest".
     tokens = [t if t.isupper() else "cat" if t.lower() == "kat" else
-              next((w for w in _SAMPLES if len(w) > 3 and t.lower().endswith(w)), t) for t in tokens]
+              next((w for w in SAMPLES if len(w) > 3 and t.lower().endswith(w)), t) for t in tokens]
     found = [i for i in range(len(tokens)) if is_sample(i)]
     # A letter without a word of its own, as in "S, E, P for pen".
     alone = [i for i, t in enumerate(tokens) if len(t) == 1 and t.isalpha() and not is_sample(i + 1)
              and not (i + 1 < len(tokens) and _FOR.match(tokens[i + 1]))]
-    one_word = len(found) == 1 and not any(_FOR.match(t) for t in tokens)  # "spell a cat" and
-    if not found or one_word or len(tokens) > 3 * len(found) + 1 + len(alone):  # "spell the name of the king" are sentences
+    asked = [i for i, t in enumerate(tokens) if t.lower() in ("capital", "double") and i not in found]
+    # Most letters come with their "for". "Spell checking uses a hash table" and "spell the name of the king" are sentences.
+    if 2 * sum(bool(_FOR.match(t)) for t in tokens) <= len(found) or len(tokens) > 3 * len(found) + 1 + len(alone) + len(asked):
         return None
-    return "".join(tokens[i][0].lower() for i in sorted(found + alone))
+    return [tokens[i].lower() if i in asked else tokens[i][0].lower() for i in sorted(found + alone + asked)]
 
 
 def _letters(said: str) -> str | None:
     """The word that was spelled, or None if any of it is not a letter."""
-    tokens = re.findall(r"[\w'’]+", said.replace("x-ray", "xray").replace("X-ray", "xray"))
-    if word := _samples(tokens):
-        return word
+    said = re.sub(r"(?i)\bcapital letter\b", "capital", said.replace("x-ray", "xray").replace("X-ray", "xray"))
+    tokens = re.findall(r"[\w'’]+", said)
+    samples = _samples(tokens)
     word, capital, twice = "", False, False
-    for t in tokens:
+    for t in samples or tokens:
         low = t.lower()
         if low in ("capital", "double"):
             capital, twice = capital or low == "capital", twice or low == "double"
@@ -131,7 +133,7 @@ def _letters(said: str) -> str | None:
         if new is None:
             return None
         if twice:
-            new = "w" if new == "u" else new[0] + new
+            new = "w" if new == "u" and not samples else new[0] + new  # "double U for umbrella" is two of them
         word += new[0].upper() + new[1:] if capital else new
         capital = twice = False
     return word or None
@@ -139,20 +141,26 @@ def _letters(said: str) -> str | None:
 
 def compose(transcript: str, strict: bool = False) -> tuple[str, list[str]]:
     """-> (the text to write, the words the candidate spelled letter by letter)."""
+    if strict:  # a mark can only be said by its name, so the ones in the transcript are the software's. Numbers keep theirs.
+        transcript = re.sub(r"(?<!\d)[.,:]|[.,:](?!\d)|[-–—](?!\d)|[?!…;()\"“”]", " ", transcript)
     m = _SPELL.search(transcript)
     if not m:
         return essay_text(re.sub(r"(?i)\bword (?=spell\b)", "", transcript), strict), []
     head, rest = transcript[:m.start()], transcript[m.end():]
+    if capital := re.search(rf"(?i)\bcapital letter(?:{_GAP})?$", head):  # "capital letter, spell D for dog ..."
+        head = head[:capital.start()]
     end = next((x for x in _MARK.finditer(rest) if not re.search(r"(?i)hyphen|apostrophe", x["phrase"])), None)
     said, tail = (rest[:end.start()], rest[end.start():]) if end else (rest, "")
     word = _letters(said)
     if word is None:
         tokens = re.findall(r"\w+", said)
         spelling = any(t.isupper() and t not in ("A", "I") for t in tokens) or (
-            any(map(_FOR.match, tokens)) and any(t.lower() in _SAMPLES for t in tokens))
+            any(map(_FOR.match, tokens)) and any(t.lower() in SAMPLES for t in tokens))
         if tokens and (spelling or not head.strip()):
-            raise IntegrityViolation(UNCLEAR)
+            raise IntegrityViolation(UNCLEAR if spelling else f"{UNCLEAR} To write the word spell itself, say: word spell.")
         return essay_text(transcript, strict), []
+    if capital:
+        word = word[0].upper() + word[1:]
     after, more = compose(tail, strict)
     return join_prose(join_prose(essay_text(head, strict), word, strict), after, strict), [word, *more]
 

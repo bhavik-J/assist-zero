@@ -19,9 +19,9 @@ def answer(client, sid, qid="Q4"):
     return next(a for a in client.get(f"/api/sessions/{sid}/state").json()["answers"] if a["question_id"] == qid)["content"]
 
 
-@pytest.mark.parametrize("said", ["Option B.", "b", "option be", "select option b", "mark B", "answer b", "my answer is option b", "I choose b",
+@pytest.mark.parametrize("said", ["Option B.", "option be", "select option b", "mark B", "answer b", "my answer is option b", "I choose b",
                                   "change my answer to option b", "option two", "option 2", "the second option", "option number two",
-                                  "Option B for Ball.", "option d for ball", "option bee"])
+                                  "Option B for Ball.", "option d for ball", "option bee", "option B for certain", "Option B, for sure."])
 def test_an_option_is_chosen_by_voice(client, exam, said):
     r = say(client, exam, "command", "Q4", said)
     assert r["answer"]["content"] == "B" and r["speech"] == "Option B chosen: 62." and r["router"] == "offline_rules"
@@ -31,6 +31,13 @@ def test_an_option_is_chosen_by_voice(client, exam, said):
 def test_anything_else_chooses_nothing(client, exam, said):
     client.post(f"/api/sessions/{exam}/command", json={"question_id": "Q4", "transcript": said})
     assert answer(client, exam) == ""
+
+
+@pytest.mark.parametrize("heard", ["a", "A...", "eh", "b"])
+def test_a_single_letter_chooses_nothing(client, exam, heard):
+    """Regression: a hesitating "eh" is heard as "A" and chose option A."""
+    r = say(client, exam, "command", "Q4", heard)
+    assert r["answer"]["content"] == "" and r["speech"].endswith("To choose, say option and the letter, for example option B.")
 
 
 def test_both_keys_take_the_choice(client, exam):
