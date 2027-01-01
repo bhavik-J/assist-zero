@@ -17,7 +17,7 @@ async function noHorizontalScroll(page: Page, label: string) {
 }
 
 test('setup page passes axe (WCAG 2.2 AA + AAA contrast) in all three themes', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/written')
   await expect(page.getByLabel('Candidate name')).toBeVisible()
   for (const theme of ['dark', 'high', 'light']) {
     await page.getByLabel('Contrast theme').selectOption(theme)
@@ -50,6 +50,24 @@ test('dictionary, console, Q2–Q4 and invigilator pages pass axe', async ({ pag
   await scan(inv, 'invigilator-detail')
 })
 
+test('start page, MCQ and English screens pass axe and fit a small phone', async ({ browser }) => {
+  const phone = async () => (await browser.newContext({ viewport: { width: 360, height: 640 } })).newPage()
+  const page = await phone()
+  const check = async (p: Page, label: string) => { await scan(p, label); await noHorizontalScroll(p, label) }
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: /^MCQ exam/ })).toBeVisible()
+  await check(page, 'start')
+  for (const paper of ['MCQ', 'English'] as const) {
+    const p = await phone()
+    await startExam(p, 'Ananya Rao', 'mocked', paper)
+    await p.getByText('What you can say').click()
+    await check(p, paper)
+    for (const name of paper === 'MCQ' ? ['Previous', 'Read', 'Next', 'Hold to speak'] : ['Previous', 'Read', 'Next', 'Dictate', 'Command'])
+      await reachable(p.getByRole('button', { name, exact: true }).last())
+    if (paper === 'MCQ') await reachable(p.getByText('D. order of n log n'))
+  }
+})
+
 /** The free Netlify plan pins this badge over the corner of every page, above everything, and does not allow hiding it. */
 const addNetlifyBadge = (page: Page) => page.evaluate(() => {
   const badge = Object.assign(document.createElement('iframe'), { id: 'nl-badge-frame', title: 'Powered by Netlify' })
@@ -65,7 +83,7 @@ async function reachable(target: Locator) {
 
 test("small phone: Netlify's badge leaves the setup button free", async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 360, height: 640 } })).newPage()
-  await page.goto('/')
+  await page.goto('/written')
   await page.getByLabel('Candidate name').fill('Ananya Rao')
   await addNetlifyBadge(page)
   await reachable(page.getByRole('button', { name: /continue to dictionary/i }))
@@ -104,7 +122,7 @@ test("small phone: the exam buttons fit, stay clear of Netlify's badge and keep 
 
 test('phone width (375px): no horizontal page scroll on any screen', async ({ browser }) => {
   const page = await (await browser.newContext({ viewport: { width: 375, height: 800 } })).newPage()
-  await page.goto('/')
+  await page.goto('/written')
   await noHorizontalScroll(page, 'setup')
   const sid = await startExam(page)
   for (const n of [1, 2, 3, 4]) {

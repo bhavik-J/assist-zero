@@ -34,7 +34,7 @@ def encrypt(plaintext: str, aad: str = "") -> str:
 
 
 def decrypt(token: str, aad: str = "") -> str:
-    if not token.startswith(PREFIX):
+    if not token.startswith(PREFIX) and not aad:
         return token  # legacy plaintext row
     raw = base64.b64decode(token[len(PREFIX):])
     return _aead().decrypt(raw[:12], raw[12:], aad.encode()).decode()

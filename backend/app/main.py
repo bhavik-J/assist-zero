@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import crypto, ledger, models  # noqa: F401  (models registers tables on Base)
-from .api import router
+from .api import exams, router
 from .exam_api import api as exam_router
 from .speech import api as speech_router
 from .invigilator import api as invigilator_router
@@ -36,6 +36,7 @@ def require_two_passcodes() -> None:
 async def lifespan(_: FastAPI):
     require_fixed_keys()
     require_two_passcodes()
+    exams()
     Base.metadata.create_all(engine)  # auto-init (SQLite fallback or fresh Postgres); Alembic for upgrades
     ledger.signing_key()
     crypto.encrypt("startup-check")  # loads or creates the field-encryption key

@@ -1,13 +1,11 @@
-import base64
-
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError as DBConflict
 from sqlalchemy.orm import Session
 
 from . import executor, ledger, pdf, router
 from .api import exam_or_404, session_or_404
-from .auth import require_student
+from .auth import require_student, revoke, student_cookie
 from .db import get_db
 from .executor import ActionError
 from .integrity import MAX_TRANSCRIPT, IntegrityViolation
@@ -56,7 +54,7 @@ def run(db: Session, sid: str, fn, *args):
 def state(db: Session, s) -> dict:
     qs = executor.questions(s)
     return {"session_id": s.id, "status": s.status, "remaining_seconds": executor.remaining_seconds(s),
-            "ends_at": s.ends_at, "server_time": executor.now(), "language": s.language,
+            "ends_at": s.ends_at, "server_time": executor.now(),
             "answers": [executor.render(q, executor.answer(db, s.id, q["id"])) for q in qs],
             "final_root_hash": s.final_root_hash}
 
@@ -73,8 +71,8 @@ def exam_paper(sid: str, db: Session = Depends(get_db)):
     if s.status == "setup":
         raise HTTPException(409, "The exam paper is released after the dictionary is frozen.")
     e = exam_or_404(s.exam_id)
-    return {k: e[k] for k in ("exam_id", "title", "subject", "questions")} | {
-        "candidate_name": s.candidate_name, "settings": s.settings, "language": s.language,
+    return {k: e[k] for k in ("exam_id", "title", "kind", "language_paper", "subject", "questions")} | {
+        "candidate_name": s.candidate_name, "settings": s.settings,
         "total_minutes": s.total_minutes}
 
 
@@ -110,7 +108,16 @@ def submit(sid: str, db: Session = Depends(get_db)):
         "public_key": ledger.public_key_b64()})[1])
 
 
-def _bundle(db: Session, s) -> dict:
+@api.post("/sessions/{sid}/leave", dependencies=[STUDENT])
+def leave(sid: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    """From the result page: the next candidate at this computer must not get back into this exam."""
+    revoke(db, request.cookies.get(student_cookie(sid)))
+    response.delete_cookie(student_cookie(sid), path="/api")
+    return {"ok": True}
+
+
+def bundle(db: Session, s) -> dict:
+    """Self-contained, for verify_audit.py. Payloads stay encrypted: verification needs only the public key."""
     final = {"root_hash": s.final_root_hash, "signature": s.final_signature} if s.final_root_hash else None
     return {"format": "assist-zero-audit/v1", "session_id": s.id, "exam_id": s.exam_id,
             "public_key": ledger.public_key_b64(), "final_root": final,
@@ -120,33 +127,30 @@ def _bundle(db: Session, s) -> dict:
 @api.get("/sessions/{sid}/audit/verify", dependencies=[STUDENT])
 def verify(sid: str, db: Session = Depends(get_db)):
     s = session_or_404(db, sid)
-    b = _bundle(db, s)
-    result = ledger.verify(s.id, b["entries"], b["public_key"], b["final_root"])
-    events = [e["event_type"] for e in b["entries"]]
-    result |= {"status": "VERIFIED" if result["valid"] else "CHAIN_INVALID",
-               "policy_triggers": sum(e in ledger.POLICY_EVENTS for e in events),
-               "finalised": b["final_root"] is not None}
-    return result
+    with executor.session_lock(sid):  # as on the dashboard
+        result = ledger.verify_session(db, s)
+    return result | {"status": "VERIFIED" if result["valid"] else "CHAIN_INVALID",
+                     "policy_triggers": sum(e.event_type in ledger.POLICY_EVENTS for e in ledger.entries(db, sid)),
+                     "finalised": s.final_root_hash is not None}
 
 
 @api.get("/sessions/{sid}/audit/export", dependencies=[STUDENT])
 def export(sid: str, db: Session = Depends(get_db)):
-    """Self-contained bundle for verify_audit.py. Payloads stay encrypted: verification needs only the public key."""
-    return _bundle(db, session_or_404(db, sid))
+    return bundle(db, session_or_404(db, sid))
 
 
 def pdf_response(db: Session, s, kind: str) -> Response:
     if kind not in pdf.KINDS:
         raise HTTPException(404, "Unknown document.")
     try:
-        d = pdf.document(db, s, kind)
+        content = pdf.document(db, s, kind)
     except ActionError as e:
         raise HTTPException(e.status, str(e)) from e
     except pdf.PdfUnavailable as e:
         raise HTTPException(503, str(e)) from e
     name = f"assist-zero-{kind}-{s.id[:8]}.pdf"
-    return Response(base64.b64decode(d.content), media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-SHA256": d.sha256})
+    return Response(content, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-SHA256": ledger.sha256_hex(content)})
 
 
 @api.get("/sessions/{sid}/documents/{kind}.pdf", dependencies=[STUDENT])

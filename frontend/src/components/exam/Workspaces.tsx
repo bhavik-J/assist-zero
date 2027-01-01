@@ -1,21 +1,54 @@
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ClipboardEvent, type DragEvent } from 'react'
+import { announce } from '../../lib/a11y'
 import { tokenizeLine, type TokType } from '../../lib/python'
-import type { ChartData, MathLine } from '../../lib/types'
+import type { ChartData, MathLine, Question } from '../../lib/types'
+import { btnSecondary } from '../ui'
 
 const editorCls = 'w-full rounded-md border border-line bg-bg p-3 text-fg leading-relaxed'
 
-interface EditorProps { id: string; label: string; value: string; onChange: (v: string) => void; disabled: boolean; readOnly?: boolean; mono?: boolean; rows?: number; describedBy?: string }
+interface EditorProps { id: string; label: string; value: string; onChange: (v: string) => void; disabled: boolean; readOnly?: boolean; mono?: boolean; strict?: boolean; rows?: number; describedBy?: string }
 
-/** Keyboard editing always works; every change autosaves (debounced) and is logged as KEYBOARD_EDIT. */
-export function Editor({ id, label, value, onChange, disabled, readOnly, mono, rows = 10, describedBy }: EditorProps) {
+/** Asks browser and on-screen keyboard not to check, correct, complete, suggest or capitalise (the last one: Grammarly). */
+const NO_HELP = { spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', autoComplete: 'off', writingsuggestions: 'false', 'data-gramm': 'false' }
+
+/** Keyboard editing always works; every change autosaves (debounced) and is logged as KEYBOARD_EDIT.
+ *  `strict`: a language paper, where typed words count as the student's own spelling. */
+export function Editor({ id, label, value, onChange, disabled, readOnly, mono, strict, rows = 10, describedBy }: EditorProps) {
+  const own = useRef('') // copied or cut here
+  const copy = ({ currentTarget: t }: ClipboardEvent<HTMLTextAreaElement>) => { own.current = t.value.slice(t.selectionStart, t.selectionEnd) }
+  const paste = (e: ClipboardEvent) => {
+    if (e.clipboardData.getData('text').replace(/\r\n/g, '\n') === own.current) return
+    e.preventDefault()
+    announce('Text from elsewhere cannot be pasted into a language paper.')
+  }
   return (
     <div>
       <label htmlFor={id} className="mb-1 block font-medium">{label}</label>
-      <textarea id={id} className={`${editorCls} ${mono ? 'font-mono text-sm' : ''}`} rows={rows} value={value} spellCheck={!mono}
+      <textarea id={id} className={`${editorCls} ${mono ? 'font-mono text-sm' : ''}`} rows={rows} value={value} {...(strict || mono ? NO_HELP : { spellCheck: true })}
+        {...(strict && { onCopy: copy, onCut: copy, onPaste: paste, onDrop: (e: DragEvent) => e.preventDefault() })}
         disabled={disabled} readOnly={readOnly} aria-describedby={describedBy} onChange={(e) => onChange(e.target.value)} />
     </div>
+  )
+}
+
+/** A multiple-choice question. The answer is the letter of the chosen option, or empty. */
+export function Choices({ q, value, onChoose, disabled }: { q: Question; value: string; onChoose: (letter: string) => void; disabled: boolean }) {
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="mb-2 font-medium">Choose one option</legend>
+      {q.options?.map((text, i) => {
+        const letter = 'ABCDEF'[i]
+        return (
+          <label key={letter} className={`flex cursor-pointer items-center gap-3 rounded-md border p-3 text-lg ${value === letter ? 'border-accent bg-raised font-semibold' : 'border-line bg-bg'}`}>
+            <input type="radio" name={`ans-${q.id}`} checked={value === letter} onChange={() => onChoose(letter)} className="size-5 shrink-0 accent-[var(--accent)]" />
+            <span><span className="font-mono">{letter}.</span> {text}</span>
+          </label>
+        )
+      })}
+      <button type="button" className={`${btnSecondary} mt-2`} onClick={() => onChoose('')}>Clear my answer</button>
+    </fieldset>
   )
 }
 

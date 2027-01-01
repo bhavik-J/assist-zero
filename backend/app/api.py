@@ -2,17 +2,18 @@ import json
 from collections import Counter
 from datetime import UTC, datetime
 from functools import cache
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from . import ledger, wispr_mcp
 from .config import DATA_DIR, settings
-from .auth import approval_lockout, client_key, issue, require_student
+from .auth import approval_address_lockout, approval_lockout, client_key, issue, require_student
 from .db import backend_name, get_db
 from .dictionary import normalise, term_error
 from .models import ExamSession
-from .schemas import (AccessibilitySettings, AuditEntryOut, FreezeRequest, MCPImportRequest, SessionCreate,
+from .schemas import (AccessibilitySettings, AuditEntryOut, FreezeRequest, MCPImportRequest, Paper, SessionCreate,
                       SessionOut)
 from .security import check_passcode, passcode_hash
 
@@ -22,8 +23,25 @@ STUDENT = Depends(require_student)
 
 @cache
 def exams() -> dict[str, dict]:
-    data = json.loads((DATA_DIR / "gate_cs_sample.json").read_text(encoding="utf-8"))
-    return {data["exam_id"]: data}
+    """The sample papers and the real ones, read when the server starts: a mistake in a file then stops the start, not an exam.
+    `kind`: "written" or "mcq". `language_paper`: spelling and punctuation are marked, so the software gives no help."""
+    files = [DATA_DIR / f"{name}.json" for name in ("gate_cs_sample", "english_sample", "gate_cs_mcq_sample")]
+    if folder := settings.papers_dir:
+        real = sorted(Path(folder).glob("*.json"))
+        if not real:
+            raise RuntimeError(f"PAPERS_DIR is set, but {folder} holds no .json files.")
+        files += real
+    papers = {}
+    for f in files:
+        try:
+            p = Paper.model_validate_json(f.read_text(encoding="utf-8-sig"))
+        except ValueError as e:
+            raise RuntimeError(f"The paper {f.name} cannot be used. {e}") from e
+        if p.exam_id in papers:
+            raise RuntimeError(f"The paper {f.name} has the exam_id of another paper: {p.exam_id}.")
+        papers[p.exam_id] = p.model_dump(exclude={"questions"}) | {
+            "questions": [q.model_dump(exclude_unset=True) for q in p.questions], "demo": f.parent == DATA_DIR}
+    return papers
 
 
 def exam_or_404(exam_id: str) -> dict:
@@ -46,7 +64,7 @@ def health():
 
 @router.get("/exams")
 def list_exams():
-    return [{k: e[k] for k in ("exam_id", "title", "subject", "duration_minutes")} | {"question_count": len(e["questions"])}
+    return [{k: e[k] for k in ("exam_id", "title", "kind", "language_paper", "subject", "duration_minutes", "demo")} | {"question_count": len(e["questions"])}
             for e in exams().values()]
 
 
@@ -61,7 +79,7 @@ def create_session(body: SessionCreate, response: Response, db: Session = Depend
     duration = body.duration_minutes or exam["duration_minutes"]
     extra = (duration * body.compensatory_minutes_per_hour + 30) // 60  # half up, as the setup screen shows it
     s = ExamSession(candidate_name=body.candidate_name, udid=body.udid or None, udid_simulated=body.udid_simulated,
-                    exam_id=body.exam_id, subject=exam["subject"], language=body.language,
+                    exam_id=body.exam_id, subject=exam["subject"],
                     duration_minutes=duration, compensatory_minutes_per_hour=body.compensatory_minutes_per_hour,
                     total_minutes=duration + extra, settings=body.settings.model_dump())
     db.add(s)
@@ -104,16 +122,17 @@ def wispr_mcp_status():
     return {"state": "CONNECTED", "detail": f"Connected to {info.get('serverInfo', {}).get('name', 'Wispr Flow MCP')} (read-only, pre-exam)."}
 
 
-def require_approval(request: Request, passcode: str) -> None:
+def require_approval(request: Request, sid: str, passcode: str) -> None:
     """Invigilator approval typed on the candidate's screen, so it has its own passcode: the candidate's browser can read
-    it, and it must not open the dashboard. Failures count per client, so a new exam session gives no fresh guesses."""
-    key = client_key(request)
-    if wait := approval_lockout.locked_for(key):
+    it, and it must not open the dashboard."""
+    address = client_key(request)
+    if wait := max(approval_lockout.locked_for(sid), approval_address_lockout.locked_for(address)):
         raise HTTPException(429, f"Too many incorrect passcodes. Try again in {wait // 60 + 1} minutes.")
     if not check_passcode(passcode, passcode_hash("approval")):
-        approval_lockout.fail(key)
+        approval_lockout.fail(sid)
+        approval_address_lockout.fail(address)
         raise HTTPException(403, "Approval passcode is incorrect. It is a different one from the dashboard passcode.")
-    approval_lockout.reset(key)
+    approval_lockout.reset(sid)
 
 
 @router.post("/sessions/{sid}/dictionary/mcp-import", dependencies=[STUDENT])
@@ -121,10 +140,12 @@ def mcp_import(sid: str, body: MCPImportRequest, request: Request, db: Session =
     s = session_or_404(db, sid)
     if s.status != "setup":
         raise HTTPException(409, "The dictionary is frozen. Wispr Flow MCP is available before the exam only.")
+    if not exam_or_404(s.exam_id)["syllabus_terms"]:
+        raise HTTPException(409, "This paper uses no word list.")
     c = wispr_mcp.client()
     if c is None:
         raise HTTPException(409, "Wispr Flow MCP OAuth is not connected. Use the pre-loaded syllabus list.")
-    require_approval(request, body.invigilator_passcode)  # the search reads the invigilator's own Wispr notes
+    require_approval(request, sid, body.invigilator_passcode)  # the search reads the invigilator's own Wispr notes
     try:
         terms = c.glossary_terms(body.query)
     except wispr_mcp.MCPError as e:
@@ -137,7 +158,10 @@ def freeze_dictionary(sid: str, body: FreezeRequest, request: Request, db: Sessi
     s = session_or_404(db, sid)
     if s.status != "setup":
         raise HTTPException(409, "The dictionary is already frozen for this session.")
-    require_approval(request, body.invigilator_passcode)
+    paper = exam_or_404(s.exam_id)
+    if bool(body.terms) != bool(paper["syllabus_terms"]):  # in a language paper the list would help with the spelling
+        raise HTTPException(422, "Approve at least one term." if paper["syllabus_terms"] else "This paper uses no word list.")
+    require_approval(request, sid, body.invigilator_passcode)
 
     terms, seen, rejected = [], set(), []
     for t in body.terms:
@@ -153,7 +177,7 @@ def freeze_dictionary(sid: str, body: FreezeRequest, request: Request, db: Sessi
     s.dictionary, s.dictionary_hash, s.status = terms, digest, "frozen"
     s.dictionary_frozen_at = datetime.now(UTC)
     ledger.append(db, sid, "DICTIONARY_FROZEN", {
-        "exam_id": s.exam_id, "dictionary_hash": digest, "term_count": len(terms),
+        "exam_id": s.exam_id, "kind": paper["kind"], "language_paper": paper["language_paper"], "dictionary_hash": digest, "term_count": len(terms),
         "sources": dict(Counter(t["source"] for t in terms)), "terms": terms, "approved_by": "invigilator",
         # Entered on the candidate's own screen, so the approval covers it too.
         "duration_minutes": s.duration_minutes, "compensatory_minutes_per_hour": s.compensatory_minutes_per_hour,

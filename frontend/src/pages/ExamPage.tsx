@@ -1,8 +1,9 @@
 import { BookmarkCheck, Bookmark, ChevronLeft, ChevronRight, EyeOff, FileCheck2, Mic, MessageSquareText, ShieldCheck, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useParams } from 'react-router-dom'
-import { CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Choices, CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
+import { WhatToSay } from '../components/exam/WhatToSay'
 import { Blindfold } from '../components/exam/Blindfold'
 import { Badge, btnPrimary, btnSecondary, ErrorBanner, Hash, Loading, Notice, Section, SessionLoadError, Steps } from '../components/ui'
 import { DownloadPdf } from '../components/DownloadPdf'
@@ -10,16 +11,19 @@ import { VoiceStatus } from '../components/VoiceStatus'
 import { announce, applySettings } from '../lib/a11y'
 import { api, ApiError } from '../lib/api'
 import { matchesCombo, releasesCombo } from '../lib/shortcuts'
-import { speak, stopSpeaking } from '../lib/tts'
+import { loadAppVoice, speak, stopSpeaking } from '../lib/tts'
 import type { ActionResult, AnswerView, ExamPaper, ExamState, Question, SubmitResult } from '../lib/types'
+import { speechContext } from '../voice/tidy'
 import { useVoice } from '../voice/useVoice'
 
 type Mode = 'IDLE' | 'DICTATE' | 'COMMAND'
 type SaveState = 'saved' | 'pending' | 'saving' | 'error'
-const TYPE = { essay: 'Essay', math: 'Mathematics', code: 'Programming (Python)', data: 'Data interpretation' } as const
+const TYPE = { essay: 'Essay', math: 'Mathematics', code: 'Programming (Python)', data: 'Data interpretation', mcq: 'Multiple choice' } as const
+const marks = (q: Question) => `${q.marks} mark${q.marks === 1 ? '' : 's'}`
 const SAVE_DELAY_MS = 800
 const SAVE_MAX_WAIT_MS = 5000 // typing with no 800 ms pause still reaches the server this often
 const LAST_WORDS_MS = 6000 // the server takes answers for 5 seconds after the end, and this page's clock can be a second early
+const WORKING = { DICTATE: 'Writing your words into the answer', COMMAND: 'Checking and routing your command' } as const
 const GIVE_UP_MS = 25_000 // the answer box can be locked meanwhile; the server's slowest reply (Claude, one retry) takes about 17 s
 
 const store = {
@@ -33,8 +37,27 @@ function fmt(s: number) {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(sec).padStart(2, '0')}`
 }
 
+/** One active tab for each exam, the newest: an older one still shows an older answer, and typing there would overwrite the new one. */
 export function ExamPage() {
   const { sid = '' } = useParams()
+  const [elsewhere, setElsewhere] = useState(false)
+  useEffect(() => {
+    let here = true, release = () => {}
+    navigator.locks?.request(`az:${sid}`, { steal: true }, () => new Promise<void>((done) => { release = done }))
+      .catch(() => { if (here) setElsewhere(true) })  // a newer tab has taken the lock
+    return () => { here = false; release() }
+  }, [sid])
+  if (!elsewhere) return <Exam key={sid} sid={sid} />
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">This exam is open in another tab</h1>
+      <p>Your answers are safe. Go on in the other tab, or here: then the other one stops.</p>
+      <button type="button" className={btnPrimary} onClick={() => window.location.reload()} autoFocus>Go on in this tab</button>
+    </div>
+  )
+}
+
+function Exam({ sid }: { sid: string }) {
   const [paper, setPaper] = useState<ExamPaper | null>(null)
   const [answers, setAnswers] = useState<Record<string, AnswerView>>({})
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -58,15 +81,15 @@ export function ExamPage() {
   const timers = useRef<Record<string, number>>({})
   const unsavedSince = useRef<Record<string, number>>({})
   const loadGen = useRef(0)
-  const live = useRef({ mode, current, busy, paper, status })
-  useLayoutEffect(() => { live.current = { mode, current, busy, paper, status } })
+  const live = useRef({ mode, current, busy, paper, status, drafts })
+  useLayoutEffect(() => { live.current = { mode, current, busy, paper, status, drafts } })
   const lastSave = useRef<Record<string, Promise<unknown>>>({})
   const saveRef = useRef<(qid: string) => Promise<unknown>>(async () => null)
 
   const say = useCallback((text: string) => {
     setFeedback(text)
     const p = live.current.paper
-    if (p) void speak(text, { rate: p.settings.tts_rate, language: p.language, screenReaderMode: p.settings.screen_reader_mode })
+    if (p) void speak(text, { rate: p.settings.tts_rate, screenReaderMode: p.settings.screen_reader_mode })
   }, [])
 
   const applyAnswer = useCallback((a: AnswerView) => {
@@ -103,6 +126,7 @@ export function ExamPage() {
     } catch (e) { if (gen === loadGen.current) setLoadError((e as Error).message) }
   }, [sid])
   useEffect(() => { void load() }, [load])
+  useEffect(() => { if (paper && !paper.settings.screen_reader_mode) void loadAppVoice() }, [paper])
   useEffect(() => { store.set(`az:${sid}:q`, current) }, [sid, current])
 
   // ------------------------------------------------------------ autosave of keyboard edits
@@ -161,7 +185,7 @@ export function ExamPage() {
     const qid = live.current.current
     // Voice changes the saved answer, so typing is saved first. The box locks before that (flushSync: at once), because
     // anything typed later would still be based on the old answer, and saving it would undo the spoken words.
-    flushSync(() => { setRewriting(true); setBusy(m === 'DICTATE' ? 'Writing your words into the answer' : 'Checking and routing your command') })
+    flushSync(() => { setRewriting(true); setBusy(WORKING[m]) })
     try {
       const unsaved = (await flushSaves())[qid]
       if (unsaved) throw unsaved
@@ -176,14 +200,18 @@ export function ExamPage() {
     catch (e) { fail(e) } finally { setBusy(false) }
   }, [sid, flushSaves, handle, fail])
 
-  const begin = useCallback((m: Exclude<Mode, 'IDLE'>) => {
+  const typeNow = useCallback(() => live.current.paper?.questions.find((q) => q.id === live.current.current)?.type, [])
+  const begin = useCallback((key: Exclude<Mode, 'IDLE'>) => {
     const l = live.current
-    if (l.mode !== 'IDLE' || l.busy || l.status !== 'in_progress') return
+    if (l.mode !== 'IDLE' || l.status !== 'in_progress') return
+    const type = typeNow()
+    const m = type === 'mcq' ? 'COMMAND' : key // there is nothing to dictate, so both keys take a command
+    // Said aloud, or the student would talk to a microphone that is not listening yet.
+    if (l.busy || !voice.press(speechContext(m, type, l.drafts[l.current] ?? ''))) { say('One moment.'); return }
     stopSpeaking()
     setMode(m)
     announce(m === 'DICTATE' ? 'Dictation mode. Speak your answer.' : 'Command mode. Speak a command.')
-    voice.press()
-  }, [voice])
+  }, [voice, typeNow, say])
 
   const { release } = voice
   const lastWords = useRef<Promise<void>>(Promise.resolve())
@@ -192,11 +220,11 @@ export function ExamPage() {
     const m = live.current.mode
     if (m !== 'IDLE') {
       setMode('IDLE')
-      lastWords.current = release().then(async (text) => {
+      lastWords.current = release(() => setBusy(WORKING[m])).then(async (text) => {  // the words still belong to this question
         if (text === null) return          // the voice engine already reported why
         if (!text.trim()) { say('Nothing was heard. Nothing was changed.'); return }
         await send(m, text)
-      })
+      }).finally(() => setBusy(false))
     }
     return lastWords.current
   }, [release, send, say])
@@ -226,12 +254,13 @@ export function ExamPage() {
     }
     const up = (e: KeyboardEvent) => {
       const m = live.current.mode
-      if (m !== 'IDLE' && releasesCombo(e, m === 'DICTATE' ? sc.dictate : sc.command)) { e.preventDefault(); void finish() }
+      const held = typeNow() === 'mcq' ? [sc.dictate, sc.command] : [m === 'DICTATE' ? sc.dictate : sc.command]
+      if (m !== 'IDLE' && held.some((combo) => releasesCombo(e, combo))) { e.preventDefault(); void finish() }
     }
     const blur = () => { if (live.current.mode !== 'IDLE') void finish() }
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur) }
-  }, [paper, begin, finish, button])
+  }, [paper, begin, finish, button, typeNow])
 
   useEffect(() => { announce(blindfold ? 'Blindfold mode on. Screen hidden; everything else continues. Press Alt Shift B to exit.' : 'Blindfold mode off.') }, [blindfold])
 
@@ -296,6 +325,25 @@ export function ExamPage() {
   const a = answers[q.id]
   const locked = status !== 'in_progress' || !!busy
   const sc = paper.settings.shortcuts
+  const mcq = q.type === 'mcq'
+
+  function choose(letter: string) {
+    if (rewriting || remaining === 0) return
+    onType(q.id, letter); setReceipt(null)
+    // In screen-reader mode the screen reader has just read the option itself.
+    if (!paper!.settings.screen_reader_mode) say(letter ? `Option ${letter} chosen: ${q.options!['ABCDEF'.indexOf(letter)]}.` : 'Answer cleared.')
+  }
+
+  const answer = (
+    <Section id="answer" title="Your answer">
+      {mcq ? <Choices q={q} value={drafts[q.id] ?? ''} onChoose={choose} disabled={status !== 'in_progress'} />
+        : <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} readOnly={rewriting || remaining === 0} strict={paper.language_paper} />}
+      <p className="text-sm text-muted" aria-live="polite">
+        {{ saved: 'All changes saved.', pending: mcq ? 'Saving…' : 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
+        {(q.type === 'essay' || q.type === 'data') && ` · ${a?.word_count ?? 0} words`}
+      </p>
+    </Section>
+  )
 
   return (
     <div className="space-y-4 pb-40 lg:pb-0">
@@ -330,17 +378,24 @@ export function ExamPage() {
       )}
 
       <div className="grid gap-4 lg:grid-cols-[14rem_1fr]">
-        <nav aria-label="Questions" className="rounded-lg border border-line bg-surface p-3">
-          <ol className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+        <nav aria-label="Questions" className={`rounded-lg border border-line bg-surface p-3 ${paper.kind === 'mcq' ? 'max-lg:order-last' : ''}`}>
+          <ol className={`grid gap-2 ${paper.kind === 'mcq' ? 'grid-cols-5 lg:grid-cols-3' : 'grid-cols-2 lg:grid-cols-1'}`}>
             {paper.questions.map((x) => {
               const ax = answers[x.id]
+              const state = `${ax?.attempted ? 'answered' : 'not attempted'}${ax?.marked_for_review ? ' · review' : ''}`
               return (
                 <li key={x.id}>
                   <button type="button" aria-current={x.id === q.id ? 'step' : undefined} disabled={!!busy}
+                    aria-label={paper.kind === 'mcq' ? `Question ${x.number}, ${ax?.content ? `option ${ax.content}` : 'not attempted'}${ax?.marked_for_review ? ', marked for review' : ''}` : undefined}
                     onClick={() => void button('navigate_exam', { action: 'goto', question_number: x.number })}
-                    className={`w-full rounded-md border px-3 py-2 text-left ${x.id === q.id ? 'border-accent bg-raised' : 'border-line'}`}>
-                    <span className="font-semibold">Question {x.number}</span>
-                    <span className="block text-sm text-muted">{TYPE[x.type]} · {ax?.attempted ? 'answered' : 'not attempted'}{ax?.marked_for_review ? ' · review' : ''}</span>
+                    className={`w-full rounded-md border ${paper.kind === 'mcq' ? 'px-1 text-center' : 'px-3 text-left'} py-2 ${x.id === q.id ? 'border-accent bg-raised' : 'border-line'}`}>
+                    {paper.kind === 'mcq' ? <>
+                      <span className="font-semibold">{x.number}</span>
+                      <span className={`block font-mono text-sm ${ax?.marked_for_review ? 'text-warn' : 'text-muted'}`}>{ax?.content || '–'}{ax?.marked_for_review && <Bookmark aria-hidden className="ml-0.5 inline size-3" />}</span>
+                    </> : <>
+                      <span className="font-semibold">Question {x.number}</span>
+                      <span className="block text-sm text-muted">{TYPE[x.type]} · {state}</span>
+                    </>}
                   </button>
                 </li>
               )
@@ -349,7 +404,7 @@ export function ExamPage() {
         </nav>
 
         <div className="min-w-0 space-y-4">
-          <Section id="question" title={`Question ${q.number} · ${TYPE[q.type]} · ${q.marks} marks`}>
+          <Section id="question" title={`Question ${q.number} · ${TYPE[q.type]} · ${marks(q)}`}>
             <p className="text-lg leading-relaxed">{q.prompt}</p>
             {q.guidance && <p className="text-sm text-muted">{q.guidance}</p>}
             <div className="flex flex-wrap gap-2">
@@ -375,17 +430,27 @@ export function ExamPage() {
             )}
           </Section>
 
+          {mcq && answer}
+
           <Section id="voice" title="Voice">
             <VoiceStatus status={voice.status} />
+            {paper.language_paper && <Notice tone="warn">
+              <p><strong>Language paper.</strong> Spell check, auto-correct, suggestions and pasting from elsewhere are off, and only what you say or type is written. Name every mark, say “capital letter” before a capital, and spell the words you want spelling marks for. Speech recognition can change the ending of a word, so listen when your sentence is read back.</p>
+            </Notice>}
             <div className="flex flex-wrap gap-3">
-              <HoldButton label="Hold to dictate" combo={sc.dictate} variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
-              <HoldButton label="Hold for command" combo={sc.command} variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
+              {mcq ? <HoldButton label="Hold to speak" combo={sc.command} variant="dictate" active={mode !== 'IDLE'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} /> : <>
+                <HoldButton label="Hold to dictate" combo={sc.dictate} variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => begin('DICTATE')} onUp={() => void finish()} />
+                <HoldButton label="Hold for command" combo={sc.command} variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => begin('COMMAND')} onUp={() => void finish()} />
+              </>}
               {(voice.status.state === 'ERROR' || voice.status.state === 'OFFLINE') && <button type="button" className={btnSecondary} onClick={voice.retry}>Retry voice</button>}
             </div>
             <p className="text-sm text-muted">
-              <strong className="text-ok">DICTATE</strong> writes your words straight into the answer, with no AI.{' '}
-              <strong className="text-warn">COMMAND</strong> navigates, edits and reads back. It can never add words or give answers.
+              {mcq ? 'Say “option B” and the choice is read back to you. No AI is involved, and it never gives answers.' : <>
+                <strong className="text-ok">DICTATE</strong> writes your words straight into the answer, with no AI.{' '}
+                <strong className="text-warn">COMMAND</strong> navigates, edits and reads back. It can never add words or give answers.
+              </>}
             </p>
+            <WhatToSay type={q.type} languagePaper={!!paper.language_paper} />
             {mode !== 'IDLE' && <p className="rounded-md border border-line bg-bg p-3 text-muted" aria-hidden>{voice.partial || 'Listening…'}</p>}
             {busy && <Loading label={`${busy}…`} />}
             {voice.error && <ErrorBanner message={voice.error} />}
@@ -398,26 +463,20 @@ export function ExamPage() {
             )}
           </Section>
 
-          <Section id="answer" title="Your answer">
-            <Workspace q={q} a={a} value={drafts[q.id] ?? ''} onType={(v) => onType(q.id, v)} disabled={status !== 'in_progress'} readOnly={rewriting || remaining === 0} />
-            <p className="text-sm text-muted" aria-live="polite">
-              {{ saved: 'All changes saved.', pending: 'Typing…', saving: 'Saving…', error: 'Not saved yet — retrying. Your typing is kept on this device.' }[saves[q.id] ?? 'saved']}
-              {q.type !== 'code' && q.type !== 'math' && ` · ${a?.word_count ?? 0} words`}
-            </p>
-          </Section>
+          {!mcq && answer}
         </div>
       </div>
       {blindfold && <Blindfold mode={mode} questionNumber={q.number} onExit={() => setBlindfold(false)} />}
       {/* Phones and tablets have no keyboard shortcuts: keep the voice keys and navigation under the thumb, in the same place in Blindfold mode. */}
       <div className={`fixed inset-x-0 bottom-0 z-60 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom),var(--badge,0px))] lg:hidden ${blindfold ? 'bg-black' : 'border-t border-line bg-surface shadow-[0_-4px_12px_rgba(0,0,0,0.3)]'}`}>
-        <TouchControls mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
+        <TouchControls mcq={mcq} mode={mode} locked={locked} onDown={begin} onUp={() => void finish()}
           onNav={(action) => void button('navigate_exam', { action, question_number: null })} />
       </div>
     </div>
   )
 }
 
-function TouchControls({ mode, locked, onDown, onUp, onNav }: { mode: Mode; locked: boolean; onDown: (m: Exclude<Mode, 'IDLE'>) => void; onUp: () => void; onNav: (action: 'previous' | 'read_question' | 'next') => void }) {
+function TouchControls({ mcq, mode, locked, onDown, onUp, onNav }: { mcq: boolean; mode: Mode; locked: boolean; onDown: (m: Exclude<Mode, 'IDLE'>) => void; onUp: () => void; onNav: (action: 'previous' | 'read_question' | 'next') => void }) {
   const nav = `${btnSecondary} min-w-0 flex-1 px-0!`
   return (
     <div className="mx-auto w-full max-w-2xl space-y-2">
@@ -432,15 +491,16 @@ function TouchControls({ mode, locked, onDown, onUp, onNav }: { mode: Mode; lock
           Next<ChevronRight aria-hidden className="size-5 shrink-0 max-sm:hidden" />
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <HoldButton label="Dictate" combo="" variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => onDown('DICTATE')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
-        <HoldButton label="Command" combo="" variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
-      </div>
+      {mcq ? <HoldButton label="Hold to speak" combo="" variant="dictate" active={mode !== 'IDLE'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
+        : <div className="grid grid-cols-2 gap-2">
+          <HoldButton label="Dictate" combo="" variant="dictate" active={mode === 'DICTATE'} disabled={locked} onDown={() => onDown('DICTATE')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
+          <HoldButton label="Command" combo="" variant="command" active={mode === 'COMMAND'} disabled={locked} onDown={() => onDown('COMMAND')} onUp={onUp} className="min-h-16 w-full gap-1! px-2!" />
+        </div>}
     </div>
   )
 }
 
-function Workspace({ q, a, value, onType, disabled, readOnly }: { q: Question; a?: AnswerView; value: string; onType: (v: string) => void; disabled: boolean; readOnly: boolean }) {
+function Workspace({ q, a, value, onType, disabled, readOnly, strict }: { q: Question; a?: AnswerView; value: string; onType: (v: string) => void; disabled: boolean; readOnly: boolean; strict?: boolean }) {
   if (q.type === 'math') return (
     <div className="space-y-3">
       <MathPreview lines={a?.math ?? []} />
@@ -453,7 +513,7 @@ function Workspace({ q, a, value, onType, disabled, readOnly }: { q: Question; a
       <Editor id={`ans-${q.id}`} label="Code (typing allowed; never run or auto-corrected)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} mono rows={8} />
     </div>
   )
-  return <Editor id={`ans-${q.id}`} label="Answer text (typing allowed)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} rows={q.type === 'data' ? 6 : 12} />
+  return <Editor id={`ans-${q.id}`} label="Answer text (typing allowed)" value={value} onChange={onType} disabled={disabled} readOnly={readOnly} strict={strict} rows={q.type === 'data' ? 6 : 12} />
 }
 
 function ModeBadge({ mode, busy }: { mode: Mode; busy: boolean }) {
@@ -484,11 +544,12 @@ function Receipt({ r }: { r: ActionResult }) {
   )
 }
 
+/** Not really disabled while the exam page is busy: then a press is answered with "One moment", and the button keeps the focus. */
 function HoldButton({ label, combo, variant, active, disabled, onDown, onUp, className = '' }: { label: string; combo: string; variant: 'dictate' | 'command'; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void; className?: string }) {
   const key = (e: React.KeyboardEvent, fn: () => void) => { if ((e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) fn() } }
   const look = variant === 'dictate' ? btnPrimary : `${btnSecondary} border-warn`
   return (
-    <button type="button" className={`${look} hold-touch px-5 py-3 text-lg ${className} ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo || undefined}
+    <button type="button" className={`${look} hold-touch px-5 py-3 text-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${className} ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} aria-disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo || undefined}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown() }} onPointerUp={onUp} onPointerCancel={onUp}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => key(e, onDown)} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onUp() } }}>
@@ -526,6 +587,7 @@ interface Verify { valid: boolean; entries_checked: number; policy_triggers: num
 function Submitted({ sid, result, answered, total }: { sid: string; result: SubmitResult; answered: number; total: number }) {
   const [v, setV] = useState<Verify | null>(null)
   const [vError, setVError] = useState<string | null>(null)
+  const nav = useNavigate()
   const check = useCallback(() => {
     setVError(null)
     api<Verify>(`/sessions/${sid}/audit/verify`).then(setV, (e: Error) => setVError(e.message))
@@ -572,9 +634,13 @@ function Submitted({ sid, result, answered, total }: { sid: string; result: Subm
           {result.final_signature && <Hash label="Ed25519 signature" value={result.final_signature} />}
           <Hash label="Session" value={sid} />
         </dl>
-        <p className="mt-3 text-sm text-muted">Anyone can re-check this exam with only the public key: export <span className="font-mono">/api/sessions/&lt;id&gt;/audit/export</span> and run <span className="font-mono">verify_audit.py</span>.</p>
+        <p className="my-3 text-sm text-muted">Anyone can re-check this exam with only the public key: download the signed audit log and run <span className="font-mono">verify_audit.py</span>.</p>
+        <DownloadPdf path={`/sessions/${sid}/audit/export`} label="Download signed audit log" filename={`audit-log-${sid.slice(0, 8)}.json`} />
       </details>
-      <Link className="underline" to="/">Return to setup</Link>
+      <div className="space-y-2">
+        <p>Download what you need now. This page closes 15 minutes after the exam was submitted, so that nobody else at this computer can open your answers.</p>
+        <button type="button" className={btnSecondary} onClick={() => { void api(`/sessions/${sid}/leave`, { method: 'POST' }).catch(() => {}).then(() => nav('/')) }}>Finish and sign out</button>
+      </div>
     </div>
   )
 }

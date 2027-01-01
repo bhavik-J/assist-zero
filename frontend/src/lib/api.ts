@@ -1,5 +1,5 @@
 /** A lost session and a wrong browser look the same to the server (401), so name every likely cause. */
-export const SESSION_LOST = 'The server does not recognise this exam session. It may have expired, been lost when the server restarted, or been started in another browser.'
+export const SESSION_LOST = 'The server does not recognise this exam session. It may have expired (an exam closes 15 minutes after it was submitted), been lost when the server restarted, or been started in another browser.'
 
 export class ApiError extends Error {
   readonly status: number

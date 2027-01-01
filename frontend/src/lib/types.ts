@@ -1,4 +1,3 @@
-export type Language = 'en' | 'hi' | 'kn' | 'hinglish'
 export type TimeAlert = '50%' | '25%' | '10m' | '5m'
 
 export interface Shortcuts { dictate: string; command: string }
@@ -22,7 +21,6 @@ export interface ExamSession {
   udid_simulated: boolean
   exam_id: string
   subject: string
-  language: Language
   duration_minutes: number
   compensatory_minutes_per_hour: number
   total_minutes: number
@@ -34,14 +32,15 @@ export interface ExamSession {
   created_at: string
 }
 
-export interface ExamSummary { exam_id: string; title: string; subject: string; duration_minutes: number; question_count: number }
+/** `language_paper`: spelling and punctuation are marked, so the software gives no help. Older servers send neither of the two. */
+export interface PaperKind { kind?: 'written' | 'mcq'; language_paper?: boolean }
+export interface ExamSummary extends PaperKind { demo?: boolean; exam_id: string; title: string; subject: string; duration_minutes: number; question_count: number }
 
 export interface SimulatedProfile {
   udid: string
   candidate_name: string
   disability: string
   approved_accommodations: { compensatory_minutes_per_hour: number; scribe_replacement: boolean }
-  preferred_language: Language
 }
 
 export interface AuditEntry {
@@ -57,17 +56,17 @@ export const DEFAULT_SETTINGS: AccessibilitySettings = {
   time_alerts: ['50%', '25%', '10m', '5m'],
 }
 
-export type QuestionType = 'essay' | 'math' | 'code' | 'data'
+export type QuestionType = 'essay' | 'math' | 'code' | 'data' | 'mcq'
 export interface ChartData {
   kind: 'bar'; title: string; x_label: string; y_label: string; y_max: number; series: { label: string; value: number }[]
 }
 export interface Question {
   id: string; number: number; type: QuestionType; marks: number; prompt: string; guidance?: string
-  language?: string; chart?: ChartData; audio_description?: string
+  language?: string; chart?: ChartData; audio_description?: string; options?: string[]
 }
-export interface ExamPaper {
+export interface ExamPaper extends PaperKind {
   exam_id: string; title: string; subject: string; questions: Question[]
-  candidate_name: string; settings: AccessibilitySettings; language: Language; total_minutes: number
+  candidate_name: string; settings: AccessibilitySettings; total_minutes: number
 }
 export interface MathLine { source: string; latex: string | null; spoken: string | null; error: string | null }
 export interface AnswerView {
@@ -75,7 +74,7 @@ export interface AnswerView {
   word_count: number; math?: MathLine[]
 }
 export interface ExamState {
-  session_id: string; status: ExamSession['status']; remaining_seconds: number; language: Language
+  session_id: string; status: ExamSession['status']; remaining_seconds: number
   answers: AnswerView[]; final_root_hash: string | null
 }
 export interface ActionResult {
@@ -91,7 +90,7 @@ export interface Integrity {
   public_key?: string; verified_at?: string
 }
 export interface SessionSummary {
-  id: string; candidate_name: string; udid: string | null; udid_simulated: boolean; exam_id: string; language: Language
+  id: string; candidate_name: string; udid: string | null; udid_simulated: boolean; exam_id: string
   status: ExamSession['status']; total_minutes: number; duration_minutes: number; compensatory_minutes_per_hour: number
   remaining_seconds: number | null; attempted: number; flagged: number; question_count: number
   dictionary_hash: string | null; final_root_hash: string | null; created_at: string; integrity: Integrity

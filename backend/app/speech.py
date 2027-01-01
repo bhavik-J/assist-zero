@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .api import session_or_404
+from .api import exam_or_404, session_or_404
 from .config import settings
 from .auth import require_student
 from .db import get_db
@@ -19,13 +19,9 @@ from .security import Lockout
 api = APIRouter(prefix="/api")
 STUDENT = Depends(require_student)
 
-# Wispr `language` is an ISO 639-1 list (length 1 forces the language). The docs show only "en"; hi/kn are sent
-# as documented-format codes but their support is NOT confirmed by the public docs. Hinglish uses the English model.
-WISPR_LANG = {"en": ["en"], "hinglish": ["en"], "hi": ["hi"], "kn": ["kn"]}
-WEB_SPEECH_LANG = {"en": "en-IN", "hinglish": "en-IN", "hi": "hi-IN", "kn": "kn-IN"}
-DISCLOSURE = ("Both speech providers process your voice on external servers: Wispr Flow (primary) or your browser's "
-              "speech service (fallback, e.g. Google for Chrome). Assist Zero never records or stores audio; "
-              "only the text transcript is kept.")
+DISCLOSURE = ("Your voice is turned into text on this device and does not leave it. Only if that cannot run here does "
+              "another service hear you: Wispr Flow, if this server has its key, or your browser's speech service "
+              "(Google's in Chrome). Assist Zero never records or stores audio; only the text transcript is kept.")
 
 _transport: httpx.BaseTransport | None = None  # tests inject a mock transport
 mint_limit = Lockout(max_failures=30, window_s=600)  # at most 30 Wispr tokens per session per 10 minutes
@@ -37,20 +33,24 @@ def _check(s) -> None:
                             else "This exam has been submitted.")
 
 
+def approved_terms(s) -> list[str]:
+    return [t["term"] for t in (s.dictionary or [])]
+
+
 @api.get("/sessions/{sid}/speech/config", dependencies=[STUDENT])
 def speech_config(sid: str, db: Session = Depends(get_db)):
     s = session_or_404(db, sid)
-    return {"wispr": "CONFIGURED" if settings.wispr_api_key else "NOT_CONFIGURED",
-            "wispr_language": WISPR_LANG[s.language], "web_speech_lang": WEB_SPEECH_LANG[s.language],
-            "language_note": None if s.language in ("en", "hinglish") else
-            "Wispr Flow's public docs do not confirm this language; if it is rejected the browser fallback is used.",
-            "disclosure": DISCLOSURE}
+    wispr = settings.wispr_api_key and not exam_or_404(s.exam_id)["language_paper"]
+    return {"wispr": "CONFIGURED" if wispr else "NOT_CONFIGURED",
+            "terms": approved_terms(s), "web_speech_lang": "en-IN", "disclosure": DISCLOSURE}
 
 
 @api.post("/sessions/{sid}/speech/token", dependencies=[STUDENT])
 def mint_token(sid: str, db: Session = Depends(get_db)):
     s = session_or_404(db, sid)
     _check(s)
+    if exam_or_404(s.exam_id)["language_paper"]:
+        raise HTTPException(409, "Wispr Flow is off in language papers: it rewrites what was said.")
     if mint_limit.locked_for(sid):
         raise HTTPException(429, "Too many voice connection requests. Please wait a moment.")
     if not settings.wispr_api_key:
@@ -69,8 +69,7 @@ def mint_token(sid: str, db: Session = Depends(get_db)):
         raise HTTPException(502, f"Wispr Flow token request failed (HTTP {r.status_code}).")
     mint_limit.fail(sid)  # counts successful mints
     body = r.json()
-    terms = [t["term"] for t in (s.dictionary or [])]
     return {"access_token": body["access_token"], "expires_in": body.get("expires_in", settings.wispr_token_ttl_s),
-            "websocket_url": settings.wispr_ws_url, "language": WISPR_LANG[s.language],
+            "websocket_url": settings.wispr_ws_url, "language": ["en"],
             # Only the invigilator-frozen dictionary is injected as recognition context.
-            "dictionary_context": terms}
+            "dictionary_context": approved_terms(s)}

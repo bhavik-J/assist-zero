@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .crypto import EncryptedText
@@ -21,7 +21,7 @@ class ExamSession(Base):
     udid_simulated: Mapped[bool] = mapped_column(Boolean, default=True)
     exam_id: Mapped[str] = mapped_column(String(64))
     subject: Mapped[str] = mapped_column(String(160))
-    language: Mapped[str] = mapped_column(String(16))  # en | hi | kn | hinglish
+    language: Mapped[str] = mapped_column(String(16), default="en")  # always "en"; kept so older databases still fit
     duration_minutes: Mapped[int] = mapped_column(Integer)
     compensatory_minutes_per_hour: Mapped[int] = mapped_column(Integer)
     total_minutes: Mapped[int] = mapped_column(Integer)
@@ -84,12 +84,12 @@ class AuthSession(Base):
 
 
 class Document(Base):
-    """Generated PDFs, persisted once after submission; bytes are AES-GCM encrypted at rest (base64 inside)."""
+    """Generated PDFs, persisted once after submission. pdf.py encrypts them (AES-GCM, base64 inside) for their own row only."""
 
     __tablename__ = "documents"
 
     session_id: Mapped[str] = mapped_column(ForeignKey("exam_sessions.id"), primary_key=True)
     kind: Mapped[str] = mapped_column(String(32), primary_key=True)  # answer-script | audit-certificate
     sha256: Mapped[str] = mapped_column(String(64))
-    content: Mapped[str] = mapped_column(EncryptedText)
+    content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

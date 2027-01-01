@@ -8,7 +8,7 @@ test('falls back to browser speech when Wispr credentials are absent (config MOC
   })
   await setupFrozen(page)
   await expect(page.getByRole('group', { name: /^Voice (FALLBACK|OFFLINE)/ })).toBeVisible()
-  await expect(page.getByRole('group', { name: /^Voice / })).toContainText('Wispr Flow is not configured')
+  await expect(page.getByRole('group', { name: /^Voice / })).toContainText('could not start on this device')
 })
 
 test('microphone denial: ERROR with retry, answers preserved, keyboard typing still works (denial SIMULATED)', async ({ page }) => {

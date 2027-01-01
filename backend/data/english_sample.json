@@ -1,0 +1,34 @@
+{
+  "exam_id": "ENGLISH-SAMPLE-2026",
+  "title": "English — Sample Paper (Assist Zero Demo)",
+  "kind": "written",
+  "language_paper": true,
+  "subject": "English",
+  "duration_minutes": 60,
+  "questions": [
+    {
+      "id": "Q1",
+      "number": 1,
+      "type": "essay",
+      "marks": 10,
+      "prompt": "Write a letter to the editor of a newspaper about why the footpaths in your city should be safe for everyone.",
+      "guidance": "120 to 150 words. Spelling, punctuation and capital letters are marked."
+    },
+    {
+      "id": "Q2",
+      "number": 2,
+      "type": "essay",
+      "marks": 5,
+      "prompt": "Write a notice for your school notice board about a book fair. Give the date, the time and the place.",
+      "guidance": "About 50 words. Spelling, punctuation and capital letters are marked."
+    },
+    {
+      "id": "Q3",
+      "number": 3,
+      "type": "essay",
+      "marks": 5,
+      "prompt": "Describe a person you admire and say why.",
+      "guidance": "80 to 100 words. Spelling, punctuation and capital letters are marked."
+    }
+  ]
+}

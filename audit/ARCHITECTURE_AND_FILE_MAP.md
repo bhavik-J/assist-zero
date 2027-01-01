@@ -14,11 +14,11 @@ to an encrypted, hash-chained, digitally signed log that an invigilator (or anyo
 |---|---|---|
 | Frontend | React 18 + TypeScript (strict) + Vite + Tailwind 4 | Fast, typed, accessible UI; Tailwind tokens give AAA-contrast themes |
 | Math | KaTeX (`htmlAndMathml`) | Real typesetting plus MathML for screen readers; rendered via KaTeX's DOM API, never `dangerouslySetInnerHTML` |
-| Voice | Wispr Flow WebSocket (primary) / browser Web Speech (fallback) | Wispr: domain context + self-correction; fallback keeps voice working without credentials |
+| Voice | tinyasr in the browser (primary) / Wispr Flow / browser Web Speech (fallbacks); Piper voice in the browser for read-back | The student's voice stays on the device; fallbacks keep voice working where that cannot run |
 | Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 | Strict schemas at every trust boundary; Postgres or zero-config SQLite |
 | AI | Anthropic Claude (`claude-opus-5-5`), backend only | Intent routing only, strict tool schemas, low effort, 8 s timeout |
 | Crypto | SHA-256 chain, Ed25519 signatures, AES-256-GCM at rest (`cryptography`) | Tamper evidence anyone can verify; confidentiality of answers |
-| PDF | Playwright headless Chromium `page.pdf()` + bundled Noto TTFs + vendored KaTeX | Correct Devanagari/Kannada shaping and real math; no native C libraries |
+| PDF | Playwright headless Chromium `page.pdf()` + bundled Noto TTFs + vendored KaTeX | Real math, and names in any script; no native C libraries |
 | Tests | Pytest, Vitest + RTL, Playwright (+ axe-core) | Unit → integration → real-browser E2E and accessibility |
 
 ### End-to-end data flow
@@ -26,13 +26,13 @@ to an encrypted, hash-chained, digitally signed log that an invigilator (or anyo
 ```
 Microphone ─▶ AudioWorklet (16 kHz int16, 1 s packets, memory only)
               │
-              ├─▶ Wispr Flow (client JWT minted by backend)  ─┐   or   Web Speech API (fallback) ─┐
+              ├─▶ tinyasr (on the device)  ─┐   or   Wispr Flow / Web Speech API (fallbacks) ─┐
               │                                               ▼                                   ▼
               │                                     final transcript (text only — audio is never stored)
               ▼
   Hold Ctrl+Shift+D ─▶ POST /dictate ─▶ grammar (essay / spoken-math / spoken-code) ─▶ integrity check ─▶ answer
-  Hold Ctrl+Shift+K ─▶ POST /command ─▶ policy guard ─▶ Claude (1 strict tool call) ─▶ schema + verbatim check
-                                            │                 └─(unavailable/rejected)─▶ offline rule parser
+  Hold Ctrl+Shift+K ─▶ POST /command ─▶ policy guard ─▶ offline rule parser ─▶ schema + verbatim check
+                                            │                 └─(not understood)─▶ Claude (1 strict tool call) ─▶ same checks
                                             └─(help request)─▶ refusal + POLICY_TRIGGER
                                     ─▶ deterministic executor (6 tools) ─▶ integrity check ─▶ answer
   Every action ─▶ audit ledger: AES-GCM payload ─▶ SHA-256(prev hash + entry) ─▶ Ed25519 signature ─▶ DB
@@ -57,12 +57,12 @@ Migrations: `backend/migrations/versions/` (4 Alembic revisions). Tables auto-cr
 | Handled | Scoped out for the hackathon |
 |---|---|
 | Claude isolated: backend-only, 6 strict tools, verbatim-argument check, no access to questions/answers | KMS/HSM key storage and key rotation (keys come from env or 0600 files) |
-| Deterministic policy guard (EN/HI/KN/Hinglish) + exact refusal | Professional review of the Hindi/Kannada guard vocabulary |
+| Deterministic policy guard + exact refusal | Tests of on-device speech with real students |
 | Word-level integrity check on every answer change | Multi-worker lockout/rate-limit state (currently per process) |
-| SHA-256 chain + Ed25519 per entry + signed final root; standalone verifier | Re-issuing a candidate's access on a new device |
+| SHA-256 chain + Ed25519 per entry + signed final root; standalone verifier; stored answers compared with their signed fingerprints | Re-issuing a candidate's access on a new device |
 | AES-256-GCM at rest for answers, scratchpad, audit payloads, PDFs | Real UDID/DigiLocker integration (profiles are simulated) |
 | HttpOnly + SameSite=Strict + Secure cookies, hashed tokens, role isolation | Formal security audit / penetration test |
-| scrypt passcode, 5-try lockout, 30 min idle / 8 h expiry | Live verification against real Wispr Flow and Claude (no credentials in the build sandbox) |
+| scrypt passcodes; 5 wrong codes lock one exam, 50 an address; 30 min idle / 8 h expiry; a candidate's access ends 15 min after submission | Live verification against real Wispr Flow and Claude (no credentials in the build sandbox) |
 | Scratchpad redaction, neutral policy-event wording | |
 | Zero audio retention; secrets never reach the browser (scanned in tests) | |
 
@@ -80,12 +80,13 @@ Must = read to explain the system; Should = read for depth; Skip = generated, co
 | `backend/app/api.py` | Setup, dictionary freeze, MCP import | `create_session`, `freeze_dictionary` | ledger, auth | Must |
 | `backend/app/dictionary.py` | Single-term rules | `term_error`, `extract_terms` | — | Should |
 | `backend/app/wispr_mcp.py` | Read-only Wispr MCP glossary adapter | `WisprMCP.glossary_terms` | httpx | Should |
-| `backend/app/exam_api.py` | Exam endpoints, audit verify/export, PDF responses | `run`, `dictate`, `command`, `ui_action`, `verify`, `pdf_response` | executor, ledger, pdf | Must |
+| `backend/app/exam_api.py` | Exam endpoints, sign-out, audit verify/export, PDF responses | `run`, `dictate`, `command`, `ui_action`, `verify`, `pdf_response` | executor, ledger, pdf | Must |
 | `backend/app/executor.py` | **Only code that changes answers**; 6 tools | `dictate`, `command`, `_anchor`, `_edit`, `_scratchpad`, `submit` | router, policy, grammars, integrity, ledger | Must |
-| `backend/app/router.py` | Claude intent router + offline parser | `claude`, `offline`, `validated`, `SYSTEM` | anthropic, tools | Must |
+| `backend/app/router.py` | Offline parser, and the Claude intent router for the rest | `claude`, `offline`, `validated`, `SYSTEM` | anthropic, tools | Must |
 | `backend/app/tools.py` | The six strict tool schemas | `TOOLS`, `claude_tools`, `validate` | Pydantic | Must |
 | `backend/app/policy.py` | Deterministic malpractice guard | `check`, `refusal` | — | Must |
-| `backend/app/integrity.py` | Word-level integrity, verbatim slices | `check`, `find_verbatim`, `essay_text` | grammar_code | Must |
+| `backend/app/integrity.py` | Word-level integrity, verbatim slices | `check`, `find_verbatim` | grammar_code | Must |
+| `backend/app/grammar_prose.py` | Spoken marks, capitals and spelled words; exact read-back for language papers | `compose`, `essay_text`, `spoken` | integrity | Must |
 | `backend/app/grammar_math.py` | Spoken math → AST → LaTeX + read-back | `tokenize`, `Parser`, `compile_math` | — | Must |
 | `backend/app/grammar_code.py` | Spoken Python → code text | `append_code`, `compile_line`, `spoken_code` | — | Must |
 | `backend/app/ledger.py` | Hash chain, signatures, verification | `append`, `verify`, `entry_hash`, `genesis_hash` | crypto | Must |
@@ -97,20 +98,26 @@ Must = read to explain the system; Should = read for depth; Skip = generated, co
 | `backend/app/pdf.py` | Answer Script + Audit Certificate PDFs | `answer_script_html`, `certificate_html`, `render`, `document` | Playwright, ledger | Must |
 | `backend/pdf_assets/` | Noto TTFs (OFL), vendored KaTeX (MIT) | — | — | Skip |
 | `backend/data/gate_cs_sample.json` | 4-question sample exam + syllabus terms | — | — | Should |
+| `backend/data/english_sample.json`, `gate_cs_mcq_sample.json` | Sample language paper (3 questions) and MCQ paper (10 questions, no answer key) | — | — | Should |
 | `backend/data/simulated_profiles.json` | Fictional UDID profiles | — | — | Skip |
 | `backend/migrations/` | Alembic schema history | 4 revisions | Alembic | Skip |
 | `backend/tests/mock_wispr.py` | **Mock** Wispr server for tests/demo rehearsal | token + WebSocket endpoints | FastAPI | Should |
 | `backend/tests/test_*.py` | 99 backend tests | — | pytest | Skip |
 | `verify_audit.py` | Standalone chain verifier (no app imports) | `verify`, `main` | cryptography | Must |
 | `frontend/src/App.tsx` | Routes, header, 3-step explainer | `App`, lazy routes | react-router | Should |
-| `frontend/src/pages/SetupPage.tsx` | Candidate, exam, accessibility setup | `SetupPage` | api, ShortcutField | Should |
+| `frontend/src/pages/HomePage.tsx` | Asks for the written or the MCQ version | `HomePage` | — | Skip |
+| `frontend/src/pages/SetupPage.tsx` | Candidate, exam, accessibility setup, one per version | `SetupPage` | api, ShortcutField | Should |
+| `frontend/src/components/exam/WhatToSay.tsx` | Lists the marks and commands that can be said | `WhatToSay` | — | Skip |
 | `frontend/src/pages/DictionaryPage.tsx` | Dictionary review/freeze, mic check | `Review`, `Frozen` | VoiceCheck | Should |
 | `frontend/src/pages/ExamPage.tsx` | Student console: modes, autosave, timer, alerts, submit | `ExamPage`, `begin`, `finish`, `send`, `save`, `load` | useVoice, tts | Must |
 | `frontend/src/pages/InvigilatorPage.tsx` | Dashboard: login, list, detail, live feed, verify | `SessionList`, `SessionView`, `EventRow` | api | Must |
-| `frontend/src/components/exam/Workspaces.tsx` | Editors, KaTeX, code view, SVG chart + table | `MathRender`, `CodeView`, `DataChart` | katex | Should |
+| `frontend/src/components/exam/Workspaces.tsx` | Editors, MCQ options, KaTeX, code view, SVG chart + table | `Editor`, `Choices`, `MathRender`, `CodeView`, `DataChart` | katex | Should |
 | `frontend/src/components/exam/Blindfold.tsx` | Privacy overlay + waveform | `Blindfold` | Web Audio | Should |
 | `frontend/src/components/DownloadPdf.tsx` | PDF download with loading/error states | `DownloadPdf` | fetch | Skip |
 | `frontend/src/voice/engine.ts` | Connection state machine, provider choice | `VoiceEngine.init/begin/end` | providers | Must |
+| `frontend/src/voice/local.ts`, `asr.worker.ts`, `tinyasr.ts` | On-device speech recognition | `LocalProvider`, `Tinyasr` | pcm, public/speech | Must |
+| `frontend/src/voice/tidy.ts` | Undoes what the recogniser adds by itself | `tidy` | — | Must |
+| `frontend/src/voice/appVoice.ts`, `tts.worker.ts`, `piper.ts` | The app's own voice | `AppVoice`, `Piper` | onnxruntime-web, phonemizer | Should |
 | `frontend/src/voice/wispr.ts` | Wispr WebSocket protocol | `WisprProvider` | pcm | Must |
 | `frontend/src/voice/webspeech.ts` | Web Speech fallback | `WebSpeechProvider` | browser | Should |
 | `frontend/src/voice/pcm.ts` | Resample, 1 s packets, int16 base64, mic capture | `Resampler`, `Packetizer`, `captureMicrophone` | Web Audio | Should |

@@ -172,7 +172,7 @@ function SessionView({ sid }: { sid: string }) {
 
       <Section id="meta" title="Session">
         <dl className="grid gap-3 sm:grid-cols-3">
-          {[['Exam', detail.exam_id], ['Status', detail.status.replace('_', ' ')], ['Language', detail.language],
+          {[['Exam', detail.exam_id], ['Status', detail.status.replace('_', ' ')],
             ['UDID', detail.udid ? `${detail.udid}${detail.udid_simulated ? ' (simulated)' : ''}` : '—'],
             ['Time', `${detail.total_minutes} min (${detail.duration_minutes} + ${detail.total_minutes - detail.duration_minutes} compensatory)`],
             ['Time left', mins(detail.remaining_seconds)], ['Attempted', `${detail.attempted}/${detail.question_count}`],
@@ -194,7 +194,7 @@ function SessionView({ sid }: { sid: string }) {
         {verify && (
           <div role="status" className={`rounded-md border p-3 ${verify.valid ? 'border-ok' : 'border-bad'}`}>
             {verify.valid
-              ? <p>Recomputed <strong>{verify.entries_checked}</strong> SHA-256 hashes, checked every previous-hash link and Ed25519 signature{verify.finalised ? ' and the signed final root' : ''}: all valid. ({time(verify.verified_at!)})</p>
+              ? <p>Recomputed <strong>{verify.entries_checked}</strong> SHA-256 hashes, checked every previous-hash link, Ed25519 signature and stored answer{verify.finalised ? ' and the signed final root' : ''}: all valid. ({time(verify.verified_at!)})</p>
               : <ul className="list-inside list-disc text-bad">{verify.errors.map((e, i) => <li key={i}>{e.seq ? `Entry #${e.seq}: ` : ''}{e.reason}</li>)}</ul>}
           </div>
         )}
@@ -219,6 +219,7 @@ function SessionView({ sid }: { sid: string }) {
           <div className="flex flex-wrap gap-3">
             <DownloadPdf path={`/invigilator/sessions/${sid}/documents/audit-certificate.pdf`} label="Download audit certificate (PDF)" filename={`audit-certificate-${sid.slice(0, 8)}.pdf`} />
             <DownloadPdf path={`/invigilator/sessions/${sid}/documents/answer-script.pdf`} label="Download answer script (PDF)" filename={`answer-script-${sid.slice(0, 8)}.pdf`} />
+            <DownloadPdf path={`/invigilator/sessions/${sid}/audit/export`} label="Download signed audit log" filename={`audit-log-${sid.slice(0, 8)}.json`} />
           </div>
         </Section>
       )}
@@ -227,7 +228,7 @@ function SessionView({ sid }: { sid: string }) {
         <Section id="answers" title="Answers" description="The candidate's private scratchpad is never shown here.">
           {detail.questions.map((q) => (
             <div key={q.id} className="rounded-md border border-line p-3">
-              <p className="font-semibold">Question {q.number} · {q.type} · {q.marks} marks {q.marked_for_review && <Badge tone="neutral">REVIEW</Badge>}</p>
+              <p className="font-semibold">Question {q.number} · {q.type} · {q.marks} mark{q.marks === 1 ? '' : 's'} {q.marked_for_review && <Badge tone="neutral">REVIEW</Badge>}</p>
               {q.content ? <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-sm">{q.content}</pre> : <p className="mt-1 text-muted">Not attempted.</p>}
             </div>
           ))}

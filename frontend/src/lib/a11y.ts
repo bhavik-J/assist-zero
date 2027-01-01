@@ -15,4 +15,3 @@ export function announce(message: string) {
   window.setTimeout(() => { el.textContent = message }, 30)
 }
 
-export const LANGUAGE_LABELS = { en: 'English', hi: 'Hindi', kn: 'Kannada', hinglish: 'Hinglish' } as const

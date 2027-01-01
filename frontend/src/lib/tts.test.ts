@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { speak, stopSpeaking } from './tts'
+import { speak, stopSpeaking, setAppVoice } from './tts'
 
 type Fake = { text: string; lang: string; voice: SpeechSynthesisVoice | null; onstart?: () => void; onend?: () => void; onerror?: (e: { error: string }) => void }
 let spoken: Fake[]
@@ -13,9 +13,9 @@ beforeEach(() => {
   vi.stubGlobal('SpeechSynthesisUtterance', class { text: string; lang = ''; rate = 1; voice = null; constructor(t: string) { this.text = t } })
   document.body.innerHTML = '<div id="sr-announcer"></div>'
 })
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+afterEach(() => { setAppVoice(null); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-const opts = { rate: 1, language: 'en', screenReaderMode: false }
+const opts = { rate: 1, screenReaderMode: false }
 
 describe('speak', () => {
   it('does not cancel when nothing is playing (Chrome drops speech right after cancel)', () => {
@@ -35,7 +35,7 @@ describe('speak', () => {
     expect(spoken[0].voice?.lang).toBe('en-US')
   })
 
-  it('prefers a voice for the requested language', () => {
+  it('prefers an Indian English voice', () => {
     synth.getVoices = () => [voice('en-US', true), voice('en-IN')]
     void speak('hello', opts)
     expect(spoken[0].voice?.lang).toBe('en-IN')
@@ -79,5 +79,34 @@ describe('speak', () => {
     await done
     vi.advanceTimersByTime(50)
     expect(document.getElementById('sr-announcer')?.textContent).toContain('hello')
+  })
+})
+
+describe("the app's own voice", () => {
+  const appVoice = (...results: ('spoken' | 'stopped' | 'failed')[]) => ({ say: vi.fn(async () => results.shift() ?? 'spoken'), stop: vi.fn() })
+
+  it('comes first, and the device stays quiet', async () => {
+    const v = appVoice(); setAppVoice(v)
+    expect(await speak('hello', { ...opts, rate: 1.5 })).toBe(true)
+    expect(v.say).toHaveBeenCalledWith('hello', 1.5); expect(spoken).toHaveLength(0)
+    stopSpeaking(); expect(v.stop).toHaveBeenCalled()
+  })
+
+  it('hands over to the device when it fails, and for good after the second time', async () => {
+    const v = appVoice('failed', 'failed'); setAppVoice(v)
+    for (const n of [1, 2]) { const done = speak('hello', opts); await vi.waitFor(() => expect(spoken).toHaveLength(n)); spoken[n - 1].onend?.(); expect(await done).toBe(true) }
+    void speak('hello', opts)
+    expect(spoken).toHaveLength(3); expect(v.say).toHaveBeenCalledTimes(2)
+  })
+
+  it('says nothing more when it was stopped', async () => {
+    setAppVoice(appVoice('stopped'))
+    expect(await speak('hello', opts)).toBe(true); expect(spoken).toHaveLength(0)
+  })
+
+  it('leaves the reading to the screen reader in screen-reader mode', async () => {
+    const v = appVoice(); setAppVoice(v)
+    await speak('hello', { ...opts, screenReaderMode: true })
+    expect(v.say).not.toHaveBeenCalled()
   })
 })

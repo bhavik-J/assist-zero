@@ -8,7 +8,9 @@ from app.config import settings
 
 def test_speech_config_without_wispr(client, started):
     c = client.get(f"/api/sessions/{started}/speech/config").json()
-    assert c["wispr"] == "NOT_CONFIGURED" and c["web_speech_lang"] == "en-IN" and "never records" in c["disclosure"]
+    assert c["wispr"] == "NOT_CONFIGURED" and c["web_speech_lang"] == "en-IN"
+    assert "on this device" in c["disclosure"] and "never records" in c["disclosure"]
+    assert c["terms"] == ["heap"]  # the approved word list: recognition hints and spelling
     assert client.post(f"/api/sessions/{started}/speech/token").status_code == 503
 
 

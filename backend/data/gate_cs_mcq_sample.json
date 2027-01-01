@@ -1,0 +1,150 @@
+{
+  "exam_id": "GATE-CS-MCQ-SAMPLE-2026",
+  "title": "GATE Computer Science — MCQ Sample Paper (Assist Zero Demo)",
+  "kind": "mcq",
+  "language_paper": false,
+  "subject": "Computer Science and Information Technology",
+  "duration_minutes": 30,
+  "questions": [
+    {
+      "id": "Q1",
+      "number": 1,
+      "type": "mcq",
+      "marks": 1,
+      "prompt": "What is the worst-case running time of binary search on a sorted array of n elements?",
+      "guidance": "A wrong answer loses one third of a mark.",
+      "options": [
+        "constant",
+        "order of log n",
+        "order of n",
+        "order of n log n"
+      ]
+    },
+    {
+      "id": "Q2",
+      "number": 2,
+      "type": "mcq",
+      "marks": 1,
+      "prompt": "Which data structure does breadth-first search use to hold the vertices it visits next?",
+      "guidance": "A wrong answer loses one third of a mark.",
+      "options": [
+        "Queue",
+        "Stack",
+        "Binary search tree",
+        "Hash table"
+      ]
+    },
+    {
+      "id": "Q3",
+      "number": 3,
+      "type": "mcq",
+      "marks": 1,
+      "prompt": "Which of these is not one of the necessary conditions for deadlock?",
+      "guidance": "A wrong answer loses one third of a mark.",
+      "options": [
+        "Mutual exclusion",
+        "Hold and wait",
+        "Circular wait",
+        "Preemption"
+      ]
+    },
+    {
+      "id": "Q4",
+      "number": 4,
+      "type": "mcq",
+      "marks": 1,
+      "prompt": "How many usable host addresses does an IPv4 subnet with a 26-bit prefix have?",
+      "guidance": "A wrong answer loses one third of a mark.",
+      "options": [
+        "30",
+        "62",
+        "64",
+        "126"
+      ]
+    },
+    {
+      "id": "Q5",
+      "number": 5,
+      "type": "mcq",
+      "marks": 1,
+      "prompt": "At which layer of the TCP/IP model does UDP work?",
+      "guidance": "A wrong answer loses one third of a mark.",
+      "options": [
+        "Application",
+        "Internet",
+        "Transport",
+        "Link"
+      ]
+    },
+    {
+      "id": "Q6",
+      "number": 6,
+      "type": "mcq",
+      "marks": 2,
+      "prompt": "Every internal node of a binary tree has exactly two children, and the tree has 20 leaves. How many internal nodes does it have?",
+      "guidance": "A wrong answer loses two thirds of a mark.",
+      "options": [
+        "19",
+        "20",
+        "21",
+        "39"
+      ]
+    },
+    {
+      "id": "Q7",
+      "number": 7,
+      "type": "mcq",
+      "marks": 2,
+      "prompt": "Pages 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4 and 5 are requested in this order. How many page faults occur with three frames, empty at the start, and first-in first-out replacement?",
+      "guidance": "A wrong answer loses two thirds of a mark.",
+      "options": [
+        "8",
+        "10",
+        "12",
+        "9"
+      ]
+    },
+    {
+      "id": "Q8",
+      "number": 8,
+      "type": "mcq",
+      "marks": 2,
+      "prompt": "A relation is in second normal form, and no non-prime attribute depends transitively on a key. What is the highest normal form this guarantees?",
+      "guidance": "A wrong answer loses two thirds of a mark.",
+      "options": [
+        "First",
+        "Second",
+        "Third",
+        "Boyce-Codd"
+      ]
+    },
+    {
+      "id": "Q9",
+      "number": 9,
+      "type": "mcq",
+      "marks": 2,
+      "prompt": "What is the postfix form of the expression a plus b times c?",
+      "guidance": "A wrong answer loses two thirds of a mark.",
+      "options": [
+        "a b plus c times",
+        "a b c times plus",
+        "a plus b c times",
+        "plus a times b c"
+      ]
+    },
+    {
+      "id": "Q10",
+      "number": 10,
+      "type": "mcq",
+      "marks": 2,
+      "prompt": "A cache has an access time of 2 nanoseconds and a hit rate of 90 percent. A miss costs another 100 nanoseconds. What is the average access time?",
+      "guidance": "A wrong answer loses two thirds of a mark.",
+      "options": [
+        "10 nanoseconds",
+        "11 nanoseconds",
+        "12 nanoseconds",
+        "102 nanoseconds"
+      ]
+    }
+  ]
+}

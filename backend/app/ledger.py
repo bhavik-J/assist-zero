@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from . import crypto
 from .config import settings
-from .models import AuditEntry
+from .models import Answer, AuditEntry, ExamSession
 
 log = logging.getLogger("assist_zero.ledger")
 POLICY_EVENTS = {"POLICY_TRIGGER"}
@@ -132,6 +132,21 @@ def verify(session_id: str, rows: list[dict], public_key_b64: str, final_root: d
             errors.append({"seq": None, "reason": "final root signature invalid"})
     return {"valid": not errors and bool(rows or after), "entries_checked": len(rows),
             "root_hash": prev if rows or after else None, "errors": errors}
+
+
+def verify_session(db: Session, s: ExamSession) -> dict:
+    """The whole chain of an exam, and its stored answers: each must be the one whose fingerprint was signed last."""
+    rows = entries(db, s.id)
+    final = {"root_hash": s.final_root_hash, "signature": s.final_signature} if s.final_root_hash else None
+    v = verify(s.id, [row_dict(e) for e in rows], public_key_b64(), final)
+    if v["valid"]:  # a broken chain proves nothing about the answers
+        signed = {p["question_id"]: p["answer_sha256"] for p in map(decrypt_payload, rows) if "answer_sha256" in p}
+        stored = {a.question_id: sha256_hex(a.content.encode()) for a in db.scalars(select(Answer).where(Answer.session_id == s.id))}
+        empty = sha256_hex(b"")
+        v["errors"] = [{"seq": None, "reason": f"the stored answer to {q} is not the one in the signed record"}
+                       for q in sorted(signed | stored) if stored.get(q, empty) != signed.get(q, empty)]
+        v["valid"] = not v["errors"]
+    return v
 
 
 def row_dict(e: AuditEntry) -> dict:

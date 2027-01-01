@@ -61,4 +61,7 @@ test('invigilator submits for a candidate whose browser is gone after time-over'
   await inv.getByRole('button', { name: "Submit on the candidate's behalf" }).click()
   await expect(inv.getByRole('button', { name: 'Download answer script (PDF)' })).toBeVisible()
   await expect(inv.getByRole('button', { name: "Submit on the candidate's behalf" })).toHaveCount(0)
+  const [log] = await Promise.all([inv.waitForEvent('download'), inv.getByRole('button', { name: 'Download signed audit log' }).click()])
+  const verified = execFileSync('uv', ['run', '--quiet', 'python', '../verify_audit.py', (await log.path())!], { cwd: '../backend' })
+  expect(verified.toString()).toContain('VERIFIED: all hashes, links, signatures and the final root are valid.')
 })

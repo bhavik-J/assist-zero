@@ -71,6 +71,17 @@ def test_all_six_tools_offline(client, started):
     assert r["router"] == "policy_guard"
 
 
+@pytest.mark.parametrize("qid,notes,answer", [
+    ("Q3", ["x equals arr open bracket mid close bracket"], "x = arr[mid]"), ("Q3", ["x equals 1 new line", "y equals 2"], "x = 1\ny = 2"),
+    ("Q2", ["x equals 1 new line y equals 2"], "x equals 1\ny equals 2"), ("Q2", ["x equals 1", "y equals 2"], "x equals 1\ny equals 2"),
+])
+def test_rough_work_for_maths_and_code_is_not_read_as_prose(client, started, qid, notes, answer):
+    for note in notes:
+        say(client, started, "command", qid, f"note {note}")
+    r = say(client, started, "command", qid, "promote my scratchpad")
+    assert r["answer"]["content"] == answer and not any(m["error"] for m in r["answer"].get("math", []))
+
+
 def test_code_line_edits(client, started):
     say(client, started, "dictate", "Q3", "def f open paren x close paren colon new line indent return x")
     r = say(client, started, "command", "Q3", "replace line 2 with return x plus 1")
@@ -149,6 +160,50 @@ def test_tamper_detection_and_standalone_verifier(client, tmp_path):
     assert bad.returncode == 1 and "CHAIN INVALID" in bad.stdout and "entry #3" in bad.stdout
 
 
+@pytest.mark.parametrize("sql", ["UPDATE answers SET content='better words' WHERE session_id=:s AND question_id='Q1'",
+                                 "DELETE FROM answers WHERE session_id=:s AND question_id='Q1'",
+                                 "UPDATE answers SET content='new words' WHERE session_id=:s AND question_id='Q2'"])
+@pytest.mark.parametrize("submitted_first", [True, False])
+def test_an_answer_changed_in_the_database_is_found(client, sql, submitted_first):
+    """Regression: only the log was checked. The script with the changed answer was printed, and Verify said VERIFIED."""
+    from tests.test_auth import invigilator
+    sid, inv = make_started(client), invigilator()
+    say(client, sid, "dictate", "Q1", "original words")
+    say(client, sid, "command", "Q1", "replace original with own")
+    submit = lambda: client.post(f"/api/sessions/{sid}/submit")  # noqa: E731
+    if submitted_first:
+        submit()
+        assert client.get(f"/api/sessions/{sid}/audit/verify").json()["status"] == "VERIFIED"
+    with engine.begin() as c:
+        c.execute(text(sql), {"s": sid})
+    if not submitted_first:
+        submit()
+    question = "Q2" if "Q2" in sql else "Q1"
+    v = client.get(f"/api/sessions/{sid}/audit/verify").json()
+    assert v["status"] == "CHAIN_INVALID" and [question in e["reason"] for e in v["errors"]] == [True]
+    assert inv.post(f"/api/invigilator/sessions/{sid}/verify").json()["badge"] == "CHAIN_INVALID"
+    r = inv.get(f"/api/invigilator/sessions/{sid}/documents/answer-script.pdf")
+    assert r.status_code == 409 and question in r.json()["detail"]
+
+
+def test_verifying_while_the_candidate_types_is_no_false_alarm(client, monkeypatch):
+    """The log and the answers are read one after the other. A save in between must not look like a changed answer."""
+    from threading import Thread
+
+    from tests.test_auth import invigilator
+    sid, inv, real = make_started(client), invigilator(), ledger.verify
+    save = Thread(target=lambda: client.put(f"/api/sessions/{sid}/answers/Q1", json={"content": "just typed"}))
+
+    def slow(*args, **kw):
+        save.start()
+        save.join(0.5)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(ledger, "verify", slow)
+    assert inv.post(f"/api/invigilator/sessions/{sid}/verify").json()["badge"] == "VERIFIED"
+    save.join()
+
+
 def test_app_and_standalone_verifiers_agree(client):
     sid = make_started(client)
     say(client, sid, "dictate", "Q1", "words")
@@ -208,11 +263,11 @@ def test_last_words_count_until_5_seconds_after_the_deadline(client, started):
     assert (typed("already submitted"), spoken("already submitted")) == (409, 409)
 
 
-def test_hindi_and_kannada_words_are_not_split_at_vowel_signs(client):
-    """Python's \\w does not match Indic vowel signs, so words were split into fragments."""
-    for lang, text_, n in [("hi", "डेडलॉक के लिए परस्पर बहिष्करण आवश्यक है", 7),
-                           ("kn", "ಡೆಡ್\u200cಲಾಕ್ ಉಂಟಾಗಲು ಪರಸ್ಪರ ಹೊರಗಿಡುವಿಕೆ ಬೇಕು", 5)]:
-        sid = make_started(client, lang)
+def test_words_typed_in_another_script_stay_whole(client):
+    """Exams are in English, but a name or quote may not be. Python's \\w splits Indic words at vowel signs."""
+    for text_, n in [("डेडलॉक के लिए परस्पर बहिष्करण आवश्यक है", 7),
+                     ("ಡೆಡ್\u200cಲಾಕ್ ಉಂಟಾಗಲು ಪರಸ್ಪರ ಹೊರಗಿಡುವಿಕೆ ಬೇಕು", 5)]:
+        sid = make_started(client)
         assert say(client, sid, "dictate", "Q1", text_)["answer"]["word_count"] == n
     assert integrity.find_verbatim("परस्पर बहिष्करण", "डेडलॉक के लिए परस्पर बहिष्करण आवश्यक") == "परस्पर बहिष्करण"
     with pytest.raises(integrity.IntegrityViolation):  # दान (donation) is not दिन (day), though only a vowel sign differs

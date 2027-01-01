@@ -1,10 +1,15 @@
 import base64
+import json
 
 import httpx
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from app import ledger, wispr_mcp
-from app.auth import approval_lockout
+from app import ledger, main, wispr_mcp
+from app.api import exams
+from app.config import DATA_DIR, settings
+from tests.conftest import make_started
+from tests.test_auth import invigilator
 
 EXAM = "GATE-CS-SAMPLE-2026"
 
@@ -78,27 +83,6 @@ def test_freeze_rejects_sentences_and_formulas(client, sid):
     assert client.get(f"/api/sessions/{sid}").json()["status"] == "setup"
 
 
-def test_wrong_passcode_locks_out(client, sid):
-    body = {"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "wrong"}
-    codes = [client.post(f"/api/sessions/{sid}/dictionary/freeze", json=body).status_code for _ in range(6)]
-    assert codes == [403] * 5 + [429]
-    body["invigilator_passcode"] = "approve"
-    assert client.post(f"/api/sessions/{sid}/dictionary/freeze", json=body).status_code == 429
-    approval_lockout.reset("login:testclient")
-
-
-def test_new_session_does_not_reset_passcode_lockout(client):
-    """Regression: the lockout used to be per exam session, so creating a session gave 5 fresh guesses."""
-    body = {"terms": [{"term": "heap", "source": "syllabus"}], "invigilator_passcode": "wrong"}
-    new = lambda: client.post("/api/sessions", json={"candidate_name": "X", "exam_id": EXAM}).json()["id"]  # noqa: E731
-    try:
-        first = new()
-        assert [client.post(f"/api/sessions/{first}/dictionary/freeze", json=body).status_code for _ in range(5)] == [403] * 5
-        assert client.post(f"/api/sessions/{new()}/dictionary/freeze", json=body).status_code == 429
-    finally:
-        approval_lockout.reset("login:testclient")
-
-
 def test_mcp_not_connected_falls_back(client, sid):
     assert client.get("/api/integrations/wispr-mcp/status").json()["state"] == "NOT_CONNECTED"
     body = {"query": "glossary", "invigilator_passcode": "approve"}
@@ -121,7 +105,6 @@ def test_mcp_import_needs_the_approval_passcode(client, sid, monkeypatch):
     assert searched == []
     r = client.post(url, json={"query": "glossary", "invigilator_passcode": "approve"})
     assert r.status_code == 200 and r.json() == [{"term": "heap", "source": "wispr_mcp"}] and searched == ["glossary"]
-    approval_lockout.reset("login:testclient")
 
 
 def test_mcp_adapter_extracts_terms_only():
@@ -144,3 +127,71 @@ def test_mcp_adapter_extracts_terms_only():
 
     c = wispr_mcp.WisprMCP("https://mcp.test/mcp", "tok", httpx.MockTransport(handler))
     assert sorted(c.glossary_terms("glossary")) == ["Dijkstra", "Exam glossary", "Kruskal"]
+
+
+def test_exams_are_in_english(client):
+    body = {"candidate_name": "Test", "exam_id": "GATE-CS-SAMPLE-2026"}
+    r = client.post("/api/sessions", json=body)
+    assert r.status_code == 201 and "language" not in r.json()
+    assert client.post("/api/sessions", json=body | {"language": "en"}).status_code == 201  # front ends from before still send it
+    assert client.post("/api/sessions", json=body | {"language": "hi"}).status_code == 422
+    assert all("preferred_language" not in p for p in client.get("/api/profiles/simulated").json()["profiles"])
+
+
+# ---------------------------------------------------------------- real papers: PAPERS_DIR
+@pytest.fixture
+def papers(tmp_path, monkeypatch):
+    """-> writes a paper into the private folder, as the server finds it at its next start."""
+    def write(name="entrance.json", **changes):
+        sample = json.loads((DATA_DIR / "gate_cs_mcq_sample.json").read_text(encoding="utf-8"))
+        (tmp_path / name).write_text(json.dumps(sample | {"exam_id": "ENTRANCE-2027", "title": "Entrance 2027"} | changes), encoding="utf-8-sig")
+        exams.cache_clear()
+        return sample["questions"]
+
+    monkeypatch.setattr(settings, "papers_dir", str(tmp_path))
+    exams.cache_clear()
+    yield write
+    exams.cache_clear()
+
+
+def test_a_real_paper_comes_from_a_private_folder(client, papers):
+    """Regression: the instructions put papers into the public repository, where anybody could read them before the exam."""
+    papers()
+    listed = client.get("/api/exams").json()
+    assert listed[-1]["title"] == "Entrance 2027" and [e["demo"] for e in listed] == [True, True, True, False]
+    sid = make_started(client, "ENTRANCE-2027")
+    assert client.get(f"/api/sessions/{sid}/exam").json()["title"] == "Entrance 2027"
+
+
+def test_the_dashboard_still_works_when_a_paper_was_taken_away(client, papers, tmp_path):
+    papers()
+    gone, stays = make_started(client, "ENTRANCE-2027"), make_started(client)
+    (tmp_path / "entrance.json").unlink()
+    papers("other.json", exam_id="OTHER-2027")
+    listed = [s["id"] for s in invigilator().get("/api/invigilator/sessions").json()]
+    assert stays in listed and gone not in listed
+
+
+def test_the_server_does_not_start_with_a_paper_that_would_fail_in_the_exam(papers):
+    """Papers are written by hand. Unknown fields are refused too: candidates' browsers get the questions as they are."""
+    questions = papers()
+    start = lambda: main.exams()  # noqa: E731  (the server's start calls this)
+    for changes, reason in [({"questions": []}, "questions"), ({"subject": None}, "subject"), ({"kind": "quiz"}, "kind"),
+                            ({"questions": [questions[0] | {"answer": "B"}]}, "answer"), ({"questions": [questions[0] | {"type": "maths"}]}, "type"),
+                            ({"questions": [questions[0] | {"options": []}]}, "options"), ({"questions": [questions[1]]}, "Q1"),
+                            ({"language_paper": True, "syllabus_terms": ["necessary"]}, "help with the spelling"),
+                            ({"questions": [questions[0] | {"chart": {"kind": "bar", "title": "No bars"}}]}, "chart.series")]:
+        papers(**changes)
+        with pytest.raises(RuntimeError, match=f"(?s)entrance.json.*{reason}"):
+            start()
+    papers()
+    papers("copy.json")
+    with pytest.raises(RuntimeError, match="(?s)entrance.json.*ENTRANCE-2027"):
+        start()
+
+
+def test_the_server_does_not_start_with_an_empty_papers_folder(papers):
+    from fastapi.testclient import TestClient
+    with pytest.raises(RuntimeError, match="PAPERS_DIR"):  # a typing mistake would hide every real paper
+        with TestClient(main.app):
+            pass

@@ -10,22 +10,24 @@ import html
 import re
 import threading
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
+from cryptography.exceptions import InvalidTag
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import executor, ledger
+from . import crypto, executor, ledger
 from .config import BACKEND_DIR, settings
 from .grammar_math import compile_math
+from .integrity import WORD
 from .models import Document, ExamSession
 
 ASSETS = BACKEND_DIR / "pdf_assets"
 KINDS = {"answer-script": "Official Answer Script", "audit-certificate": "Invigilator Audit Certificate"}
-LANG = {"en": "English", "hi": "Hindi", "kn": "Kannada", "hinglish": "Hinglish"}
+
 
 
 class PdfUnavailable(RuntimeError):
@@ -43,6 +45,7 @@ CSS = """
 * { box-sizing: border-box; }
 body { font-family: Noto, NotoDeva, NotoKnda, sans-serif; color: #0f172a; font-size: 10.5pt; line-height: 1.5; margin: 0; }
 h1 { font-size: 18pt; margin: 0 0 2pt; } h2 { font-size: 12.5pt; margin: 18pt 0 6pt; border-bottom: 1.5pt solid #0f172a; padding-bottom: 3pt; }
+h2, .prompt { break-after: avoid; }
 .sub { color: #334155; margin: 0 0 10pt; }
 table.meta { border-collapse: collapse; width: 100%; } .meta td { padding: 3pt 6pt; border: 0.75pt solid #94a3b8; vertical-align: top; }
 .meta td:first-child { width: 32%; color: #334155; }
@@ -53,6 +56,7 @@ pre { font-family: NotoMono, NotoDeva, monospace; font-size: 9pt; background: #f
 .ln { color: #64748b; display: inline-block; width: 2.2em; } .kw { font-weight: 700; color: #065f46; } .str { color: #78350f; }
 .hash { font-family: NotoMono, monospace; font-size: 8.5pt; word-break: break-all; }
 .badge { display: inline-block; border: 1pt solid #065f46; color: #065f46; padding: 0 5pt; font-weight: 700; font-size: 9pt; }
+.options { margin: 4pt 0; padding-left: 20pt; } .chosen { background: #d1fae5; }
 .badge.bad { border-color: #991b1b; color: #991b1b; } .muted { color: #475569; } ol li { margin-bottom: 3pt; }
 """
 
@@ -88,19 +92,56 @@ def _when(dt: datetime | None) -> str:
 
 
 def _common(s: ExamSession) -> list[tuple[str, object]]:
-    return [("Candidate", s.candidate_name),
+    paper = executor.exam_or_404(s.exam_id)
+    kind = ("Multiple choice" if paper["kind"] == "mcq" else
+            "Language paper: spell check, auto-correct, suggestions, word hints and AI commands were off" if paper["language_paper"]
+            else "Normal subject: spelling and punctuation are not marked, so the software may help with them")
+    return [("Candidate", s.candidate_name), ("Paper type", kind),
             ("UDID", f"{s.udid} (simulated profile)" if s.udid and s.udid_simulated else s.udid or "—"),
-            ("Examination", f"{s.exam_id} · {s.subject}"), ("Session ID", s.id), ("Language", LANG.get(s.language, s.language)),
+            ("Examination", f"{s.exam_id} · {s.subject}"), ("Session ID", s.id),
             ("Time allowed", f"{s.total_minutes} min ({s.duration_minutes} + {s.total_minutes - s.duration_minutes} compensatory)"),
             ("Started", _when(s.started_at)), ("Submitted", _when(s.submitted_at))]
 
 
+def _own_words(db: Session, s: ExamSession) -> dict[str, set[str]]:
+    """By question: the words whose spelling is the candidate's own, spelled letter by letter or typed. A word that the software
+    had written anywhere before does not count as typed, because it can be cut or copied from there."""
+    own, heard = defaultdict(set), set()
+    find = lambda lines: {w for x in lines for w in WORD.findall(x.casefold())}  # noqa: E731
+    for entry in ledger.entries(db, s.id):
+        p = ledger.decrypt_payload(entry)
+        mine, lines = own[p.get("question_id")], p.get("diff", "").split("\n")[2:]  # after the two header lines
+        added = find(x[1:] for x in lines if x[:1] == "+") - find(x[1:] for x in lines if x[:1] == "-")
+        if entry.event_type == "KEYBOARD_EDIT":
+            mine |= added - heard
+        else:
+            mine |= find(p.get("spelled", []))
+            heard |= (added | find([p.get("scratchpad_text", "")])) - mine
+    return own
+
+
+def _underlined(text: str, own: set[str]) -> str:
+    out, at = "", 0
+    for m in WORD.finditer(text):
+        word = e(m.group())
+        out += e(text[at:m.start()]) + (f"<u>{word}</u>" if m.group().casefold() in own else word)
+        at = m.end()
+    return out + e(text[at:])
+
+
 def answer_script_html(db: Session, s: ExamSession) -> str:
+    own = _own_words(db, s) if executor.language_paper(s) else None
+    mcq = executor.exam_or_404(s.exam_id)["kind"] == "mcq"
     out = [f"<h1>{e(KINDS['answer-script'])}</h1>",
            f'<p class="sub">{e(executor.exam_or_404(s.exam_id)["title"])}</p>', meta_table(_common(s))]
+    if own is not None:
+        out.append('<p class="muted"><u>Underlined words</u> were spelled by the candidate, letter by letter or on the keyboard. '
+                   "The speech software wrote all other words at least once in this exam, so they show nothing about the candidate's "
+                   'spelling. It can also change a word\'s ending ("has" to "have"). Punctuation and capital letters are the '
+                   'candidate\'s own, except in "I" and in abbreviations.</p>')
     for q in executor.questions(s):
         a = executor.answer(db, s.id, q["id"])
-        out.append(f'<div class="q"><h2>Question {q["number"]} · {e(executor.TYPE_LABEL[q["type"]])} · {q["marks"]} marks'
+        out.append(f'<div class="q"><h2>Question {q["number"]} · {e(executor.TYPE_LABEL[q["type"]].capitalize())} · {executor.marks(q)}'
                    f'{" · marked for review" if a.marked_for_review else ""}</h2><p class="prompt">{e(q["prompt"])}</p>')
         if not a.content.strip():
             out.append('<p class="muted">Not attempted.</p></div>')
@@ -114,22 +155,24 @@ def answer_script_html(db: Session, s: ExamSession) -> str:
             out.append('<div class="answer" style="white-space:normal">' + "".join(lines) + "</div>")
         elif q["type"] == "code":
             out.append(code_html(a.content))
+        elif q["type"] == "mcq":
+            out.append('<ol type="A" class="options">' + "".join(
+                f'<li class="chosen">{e(text)} <b>chosen</b></li>' if letter == a.content else f"<li>{e(text)}</li>"
+                for letter, text in zip(executor.LETTERS, q["options"])) + "</ol>")
         else:
-            out.append(f'<div class="answer">{e(a.content)}</div>')
+            out.append(f'<div class="answer">{e(a.content) if own is None else _underlined(a.content, own[q["id"]])}</div>')
         out.append("</div>")
     out.append("<h2>Integrity</h2>" + meta_table([
         ("Final root hash (SHA-256)", s.final_root_hash), ("Ed25519 signature", s.final_signature),
         ("Dictionary hash (entry #1)", s.dictionary_hash)], mono=True)
-        + '<p class="muted">Every word above was dictated or typed by the candidate. Assist Zero formats speech '
+        + f'<p class="muted">Every {"option was chosen" if mcq else "word above was dictated or typed"} by the candidate. Assist Zero formats speech '
           "deterministically and never generates answer content. Verify this script against the signed audit chain "
           "with the steps on the Audit Certificate.</p>")
     return "".join(out)
 
 
 def certificate_html(db: Session, s: ExamSession) -> str:
-    rows = ledger.entries(db, s.id)
-    final = {"root_hash": s.final_root_hash, "signature": s.final_signature} if s.final_root_hash else None
-    v = ledger.verify(s.id, [ledger.row_dict(r) for r in rows], ledger.public_key_b64(), final)
+    rows, v = ledger.entries(db, s.id), ledger.verify_session(db, s)
     payloads = [(r, ledger.decrypt_payload(r)) for r in rows]
     counts = Counter(r.event_type for r in rows)
     routers = Counter(p.get("router") or p.get("mode") for r, p in payloads if r_is_action(r))
@@ -157,8 +200,8 @@ def certificate_html(db: Session, s: ExamSession) -> str:
                         ("Signing public key (Ed25519)", ledger.public_key_b64()), ("Frozen dictionary hash", s.dictionary_hash),
                         ("Entries verified", f'{v["entries_checked"]} (hash links + signatures)')], mono=True),
             "<h2>Independent verification</h2><ol>"
-            f"<li>Obtain the audit bundle for session <span class=\"hash\">{e(s.id)}</span> "
-            "(<span class=\"hash\">GET /api/sessions/&lt;id&gt;/audit/export</span>, saved as <span class=\"hash\">bundle.json</span>).</li>"
+            f"<li>On the invigilator dashboard, open session <span class=\"hash\">{e(s.id)}</span>, choose \"Download signed audit log\" "
+            "and save it as <span class=\"hash\">bundle.json</span>.</li>"
             "<li>Install the only dependency: <span class=\"hash\">pip install cryptography</span>.</li>"
             "<li>Run <span class=\"hash\">python verify_audit.py bundle.json --public-key &lt;key above&gt;</span>, using the key "
             "published by the exam authority rather than the copy inside the bundle.</li>"
@@ -207,31 +250,45 @@ _one_render = threading.Lock()
 _queue = threading.BoundedSemaphore(8)  # a waiting download holds one of the 40 request threads; running exams need the rest
 
 
-def document(db: Session, s: ExamSession, kind: str) -> Document:
+def _stored(db: Session, s: ExamSession, kind: str) -> bytes | None:
+    """The copy made earlier. It was encrypted for this exam and this kind only, so one put there by somebody else is not used."""
+    if d := db.get(Document, (s.id, kind)):
+        try:
+            return base64.b64decode(crypto.decrypt(d.content, f"{s.id}|{kind}"))
+        except (InvalidTag, ValueError):
+            db.delete(d)
+            db.commit()
+    return None
+
+
+def document(db: Session, s: ExamSession, kind: str) -> bytes:
     """Render once after submission, then serve the persisted (encrypted-at-rest) copy."""
     if s.status != "submitted":
         raise executor.ActionError("PDFs are generated after the exam is submitted.")
-    d = db.get(Document, (s.id, kind))
-    if d is None:
+    content = _stored(db, s, kind)
+    if content is None:
         db.commit()  # gives the database connection back while waiting, for the same reason
         if not _queue.acquire(blocking=False):
             raise executor.ActionError("Other PDFs are being made right now. Please try again in a minute.", 429)
         try:
             with _one_render:
-                d = db.get(Document, (s.id, kind)) or _make(db, s, kind)
+                content = _stored(db, s, kind) or _make(db, s, kind)
         finally:
             _queue.release()
-    return d
+    return content
 
 
-def _make(db: Session, s: ExamSession, kind: str) -> Document:
+def _make(db: Session, s: ExamSession, kind: str) -> bytes:
+    if kind == "answer-script" and (errors := ledger.verify_session(db, s)["errors"]):
+        raise executor.ActionError("The answer script is not printed, because this exam does not match its signed record: "
+                                   f"{'; '.join(x['reason'] for x in errors[:3])}.")
     body = answer_script_html(db, s) if kind == "answer-script" else certificate_html(db, s)
     pdf = render(body, f"{KINDS[kind]} - {s.candidate_name}")
-    d = Document(session_id=s.id, kind=kind, sha256=ledger.sha256_hex(pdf), content=base64.b64encode(pdf).decode())
-    db.add(d)
+    db.add(Document(session_id=s.id, kind=kind, sha256=ledger.sha256_hex(pdf),
+                    content=crypto.encrypt(base64.b64encode(pdf).decode(), f"{s.id}|{kind}")))
     try:
         db.commit()
     except IntegrityError:  # another server process stored its copy first; serve that one so both match
         db.rollback()
-        d = db.get(Document, (s.id, kind))
-    return d
+        return _stored(db, s, kind) or pdf
+    return pdf

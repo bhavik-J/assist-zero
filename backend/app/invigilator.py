@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import executor, ledger, router
+from .api import exams
 from .auth import INV_COOKIE, client_key, issue, login_lockout, require_invigilator, revoke
 from .config import settings
 from .db import get_db
@@ -60,6 +61,7 @@ def redact(payload: dict) -> dict:
     p = dict(payload)
     if "scratchpad_text" in p:
         p["scratchpad_text"] = REDACTED
+        p.pop("spelled", None)
     t = p.get("transcript")
     # question_count 0: only the tool kind matters here, never the goto target
     if t and (p.get("mode") == "PROMOTE" or ((off := router.offline(t, 0)) and off[0] == "scratchpad_op" and off[1]["action"] == "add")):
@@ -70,16 +72,16 @@ def redact(payload: dict) -> dict:
 
 
 # shortcut: per-process memo of each chain's last verified entry, so the 3-5 s polls verify only entries added since.
-# A row altered after it was checked shows on "Verify chain integrity" (always from the start), not on polls.
+# A row altered after it was checked, or an altered answer, shows on "Verify chain integrity" (always everything), not on polls.
 _verified: dict[str, tuple[int, str]] = {}
 
 
 def integrity(db: Session, s: ExamSession, full: bool = False) -> dict:
-    after = None if full else _verified.get(s.id)
+    after = _verified.get(s.id)
     rows = list(db.scalars(select(AuditEntry).where(AuditEntry.session_id == s.id, AuditEntry.seq > (after[0] if after else 0))
                            .order_by(AuditEntry.seq)))
     final = {"root_hash": s.final_root_hash, "signature": s.final_signature} if s.final_root_hash else None
-    v = ledger.verify(s.id, [ledger.row_dict(e) for e in rows], ledger.public_key_b64(), final, after)
+    v = ledger.verify_session(db, s) if full else ledger.verify(s.id, [ledger.row_dict(e) for e in rows], ledger.public_key_b64(), final, after)
     if not v["valid"]:
         _verified.pop(s.id, None)  # polls recheck from the start until the chain verifies again
     elif rows:
@@ -94,7 +96,7 @@ def integrity(db: Session, s: ExamSession, full: bool = False) -> dict:
 def summary(db: Session, s: ExamSession) -> dict:
     answers = list(db.scalars(select(Answer).where(Answer.session_id == s.id)))
     return {"id": s.id, "candidate_name": s.candidate_name, "udid": s.udid, "udid_simulated": s.udid_simulated,
-            "exam_id": s.exam_id, "language": s.language, "status": s.status, "total_minutes": s.total_minutes,
+            "exam_id": s.exam_id, "status": s.status, "total_minutes": s.total_minutes,
             "duration_minutes": s.duration_minutes, "compensatory_minutes_per_hour": s.compensatory_minutes_per_hour,
             "remaining_seconds": executor.remaining_seconds(s) if s.status == "in_progress" else None,
             "attempted": sum(bool(a.content.strip()) for a in answers),
@@ -105,7 +107,8 @@ def summary(db: Session, s: ExamSession) -> dict:
 
 @api.get("/sessions", dependencies=[INV])
 def sessions(db: Session = Depends(get_db)):
-    rows = db.scalars(select(ExamSession).order_by(ExamSession.created_at.desc()).limit(100))
+    papers = list(exams())  # an exam whose paper file was taken away cannot be shown
+    rows = db.scalars(select(ExamSession).where(ExamSession.exam_id.in_(papers)).order_by(ExamSession.created_at.desc()).limit(100))
     return [summary(db, s) for s in rows]
 
 
@@ -136,7 +139,8 @@ def verify(sid: str, db: Session = Depends(get_db)):
     s = db.get(ExamSession, sid)
     if not s:
         raise HTTPException(404, "Exam session not found.")
-    return integrity(db, s, full=True) | {"public_key": ledger.public_key_b64(), "verified_at": datetime.now(UTC)}
+    with executor.session_lock(sid):  # a save between reading the log and the answers would look like a changed answer
+        return integrity(db, s, full=True) | {"public_key": ledger.public_key_b64(), "verified_at": datetime.now(UTC)}
 
 
 @api.post("/sessions/{sid}/submit", dependencies=[INV])
@@ -152,6 +156,16 @@ def submit_for_candidate(sid: str, db: Session = Depends(get_db)):
         return {"status": s.status, "final_root_hash": s.final_root_hash}
 
     return run(db, sid, finalise)
+
+
+@api.get("/sessions/{sid}/audit/export", dependencies=[INV])
+def export(sid: str, db: Session = Depends(get_db)):
+    from .exam_api import bundle
+
+    s = db.get(ExamSession, sid)
+    if not s:
+        raise HTTPException(404, "Exam session not found.")
+    return bundle(db, s)
 
 
 @api.get("/sessions/{sid}/documents/{kind}.pdf", dependencies=[INV])
