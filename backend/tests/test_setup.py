@@ -179,6 +179,7 @@ def test_the_server_does_not_start_with_a_paper_that_would_fail_in_the_exam(pape
     for changes, reason in [({"questions": []}, "questions"), ({"subject": None}, "subject"), ({"kind": "quiz"}, "kind"),
                             ({"questions": [questions[0] | {"answer": "B"}]}, "answer"), ({"questions": [questions[0] | {"type": "maths"}]}, "type"),
                             ({"questions": [questions[0] | {"options": []}]}, "options"), ({"questions": [questions[1]]}, "Q1"),
+                            ({"language_paper": True, "syllabus_terms": ["necessary"]}, "help with the spelling"),
                             ({"questions": [questions[0] | {"chart": {"kind": "bar", "title": "No bars"}}]}, "chart.series")]:
         papers(**changes)
         with pytest.raises(RuntimeError, match=f"(?s)entrance.json.*{reason}"):

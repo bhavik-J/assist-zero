@@ -61,6 +61,7 @@ def redact(payload: dict) -> dict:
     p = dict(payload)
     if "scratchpad_text" in p:
         p["scratchpad_text"] = REDACTED
+        p.pop("spelled", None)
     t = p.get("transcript")
     # question_count 0: only the tool kind matters here, never the goto target
     if t and (p.get("mode") == "PROMOTE" or ((off := router.offline(t, 0)) and off[0] == "scratchpad_op" and off[1]["action"] == "add")):

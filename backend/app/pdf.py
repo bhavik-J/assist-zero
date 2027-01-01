@@ -110,13 +110,13 @@ def _own_words(db: Session, s: ExamSession) -> dict[str, set[str]]:
     find = lambda lines: {w for x in lines for w in WORD.findall(x.casefold())}  # noqa: E731
     for entry in ledger.entries(db, s.id):
         p = ledger.decrypt_payload(entry)
-        spelled, lines = find(p.get("spelled", [])), p.get("diff", "").split("\n")[2:]  # after the two header lines
+        mine, lines = own[p.get("question_id")], p.get("diff", "").split("\n")[2:]  # after the two header lines
         added = find(x[1:] for x in lines if x[:1] == "+") - find(x[1:] for x in lines if x[:1] == "-")
         if entry.event_type == "KEYBOARD_EDIT":
-            own[p["question_id"]] |= added - heard
+            mine |= added - heard
         else:
-            own[p.get("question_id")] |= spelled
-            heard |= (added | find([p.get("scratchpad_text", "")])) - spelled
+            mine |= find(p.get("spelled", []))
+            heard |= (added | find([p.get("scratchpad_text", "")])) - mine
     return own
 
 

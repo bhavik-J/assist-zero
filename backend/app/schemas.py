@@ -127,7 +127,9 @@ class Paper(BaseModel):
     questions: list[Question] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def numbered(self):
+    def fits_together(self):
+        if self.language_paper and self.syllabus_terms:
+            raise ValueError("a language paper takes no syllabus_terms, because they would help with the spelling")
         if [(q.number, q.id) for q in self.questions] != [(n, f"Q{n}") for n in range(1, len(self.questions) + 1)]:
             raise ValueError("questions must have the numbers 1, 2, 3 ... and the ids Q1, Q2, Q3 ...")
         return self

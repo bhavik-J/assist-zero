@@ -221,6 +221,7 @@ test('typing while a spoken answer is on its way cannot undo it', async ({ page 
   await page.waitForTimeout(PAST_AUTOSAVE)
   await hold(page, 'D', 'spoken sentence full stop')
   await expect(page.getByText('Writing your words into the answer…')).toBeVisible()
+  await expect(box).toBeEditable({ editable: false })  // what is typed before that is saved first, and comes before the spoken words
   await box.pressSequentially(' More.')
   await expect(box).toHaveValue('First. spoken sentence.')
   await page.waitForTimeout(PAST_AUTOSAVE)

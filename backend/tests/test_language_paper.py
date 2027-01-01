@@ -5,6 +5,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models import ExamSession
 from tests.conftest import make_started
+from tests.test_auth import invigilator
 from tests.test_exam_flow import say
 from tests.test_policy_router import FakeClaude
 
@@ -108,6 +109,18 @@ def test_moving_the_softwares_words_does_not_make_them_the_students(client, exam
     with SessionLocal() as db:
         page = pdf.answer_script_html(db, db.get(ExamSession, exam))
     assert "it was necessary <u>indeeed</u>" in page and "<u>necessary</u>" not in page and "<u>beautiful</u>" not in page
+
+
+def test_a_word_spelled_in_rough_work_is_still_the_candidates_own_in_the_answer(client, exam):
+    """Regression: once the rough work had moved into the answer, the word was not underlined."""
+    say(client, exam, "command", "Q1", "note it is spell N E C E S S A R Y")
+    say(client, exam, "command", "Q1", "promote my scratchpad")
+    typed(client, exam, "Q2", "necessary")  # and so is a copy of it
+    with SessionLocal() as db:
+        page = pdf.answer_script_html(db, db.get(ExamSession, exam))
+    assert "it is <u>necessary</u>" in page and page.count("<u>necessary</u>") == 2
+    note = next(e for e in invigilator().get(f"/api/invigilator/sessions/{exam}").json()["events"] if e["payload"].get("action") == "add")
+    assert "necessary" not in str(note["payload"])  # rough work stays private
 
 
 def test_rough_work_moves_into_the_answer_unchanged(client, exam):

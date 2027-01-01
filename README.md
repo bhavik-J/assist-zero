@@ -288,7 +288,7 @@ Every other setting is described in [`.env.example`](.env.example).
 A paper is a JSON file like the samples in [`backend/data/`](backend/data):
 
 * `exam_id` must be different for every paper. Questions are numbered 1, 2, 3 and have the ids `Q1`, `Q2`, `Q3`.
-* `"kind": "mcq"` puts it in the MCQ version, and `"language_paper": true` turns on the strict mode. `syllabus_terms` is the word list, and papers without one skip that step.
+* `"kind": "mcq"` puts it in the MCQ version, and `"language_paper": true` turns on the strict mode. `syllabus_terms` is the word list, and papers without one skip that step. A language paper cannot have one, because it would help with the spelling.
 * Leave the right answers out. The student's browser gets the questions as they are, so unknown fields are refused.
 
 The server reads the papers when it starts. If one has a mistake, it does not start, and its log names the file and the mistake. Keep a file as long as you need its exams, because the dashboard cannot show them without it.

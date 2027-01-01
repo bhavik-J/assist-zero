@@ -433,7 +433,9 @@ def _scratchpad(db: Session, s: ExamSession, q: dict, route: Route, transcript: 
         elif q["type"] == "math":  # like the answer: one expression per line
             a.scratchpad = "\n".join(filter(None, [a.scratchpad, *re.split(r"(?i)\W*\b(?:new|next) line\b\W*", text)]))
         else:
-            a.scratchpad = join_prose(a.scratchpad, compose(text, language_paper(s))[0], language_paper(s))
+            text, spelled = compose(text, language_paper(s))
+            a.scratchpad = join_prose(a.scratchpad, text, language_paper(s))
+            payload |= {"spelled": spelled} if spelled else {}  # still the candidate's spelling when it moves into the answer
         payload["scratchpad_text"] = route.args["text"]  # private: redacted on the invigilator view
         speech = "Added to scratchpad."
     elif action == "read":
