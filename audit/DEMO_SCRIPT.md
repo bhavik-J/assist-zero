@@ -32,7 +32,7 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 
 ## If something goes wrong live
 - **Voice badge says FALLBACK or OFFLINE:** say "keyboard always works", type a sentence into the answer box (autosaves), and keep going. The receipt story still works with the **Read my answer / Mark for review** buttons ("Button · no AI").
-- **Passcode rejected 5 times:** a 15-minute lockout per laptop. Restart the backend (this clears it), then use the right passcode: the approval one on the candidate's screen, the dashboard one on `/invigilator`.
+- **Passcode rejected 5 times:** that exam is locked for 15 minutes. Start a new one (**Start demo exam**) and type the right passcode: the approval one on the candidate's screen, the dashboard one on `/invigilator`.
 - **PDF error:** the message says the answers are safe. Show the result cards and the invigilator Verify instead.
 - **"The server does not recognise this exam session":** the server restarted, or you opened the exam in another browser. Click Start demo exam again in Tab 1.
 
@@ -41,7 +41,7 @@ Arc: **Problem → Solution → Technology → Impact → Differentiation**. Eve
 |---|---|
 | Dictation, receipt "no AI" | `executor.dictate()` → deterministic grammar → integrity check → `ledger.append()` |
 | Refusal | `policy.check()` regex guard, before any model call |
-| Command routing | `router.claude()` (6 strict tools, verbatim-anchored) or offline rules if no key |
+| Command routing | `router.offline()` rules; `router.claude()` (6 strict tools, verbatim-anchored) for what they do not understand, if there is a key |
 | Maths | `grammar_math.compile_math()` → LaTeX → KaTeX |
-| Verify | `ledger.verify()`: hash links + Ed25519 per entry + signed final root |
+| Verify | `ledger.verify_session()`: hash links + Ed25519 per entry + signed final root + the stored answers |
 | PDFs | headless Chromium with Noto fonts + KaTeX |

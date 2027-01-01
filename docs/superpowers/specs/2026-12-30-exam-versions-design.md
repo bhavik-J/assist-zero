@@ -28,10 +28,11 @@ as "next paragraph" were written into the answer as words.
   "spell" is listened to a second time, expecting "A for apple", "B for ball" and so on: 65 of 68 words right, against 56
   of 64 without it and 18 of 24 with single letters. Unclear letters write nothing.
 - Options count only as whole phrases ("option B"), and never through Claude.
-- Typed words count as the student's own spelling, so text from elsewhere cannot be pasted into a language paper.
+- Typed words count as the student's own spelling, so text from elsewhere cannot be pasted into a language paper. Words
+  that the software had written before do not count, because they can be cut or copied.
 
 ## Known limits
 - Phones, tablets and Macs can ignore a web page that asks for no predictive text. The approval page tells the
   invigilator to switch it off in the keyboard settings.
-- A student who can see the screen can copy the spelling of a word they dictated before.
+- A student who can see the screen can copy the spelling of a word they dictated before, by spelling it aloud.
 - One right answer per question; no numerical answers yet.

@@ -55,9 +55,9 @@ A written paper is either a normal subject or a language paper. The paper decide
 | Spelling and punctuation | Not marked, so the software may help | Marked, so nothing is added that the student did not say |
 | Typing | Spell check is on | No spell check, auto-correct or suggestions, and no pasting from elsewhere |
 | Speech recognition | Expects the approved word list, and adds punctuation and capitals itself | No word list, no Wispr Flow. Every mark and capital has to be said |
-| Commands | Claude, if its key is set | Fixed rules only, no AI |
+| Commands | Fixed rules. What they do not understand goes to Claude, if its key is set | Fixed rules only, no AI |
 | Read-back after dictating | "Added." | The whole sentence, with every mark and capital named |
-| Answer script | Plain text | Underlines the words the student spelled or typed. The spelling of all others is the software's |
+| Answer script | Plain text | Underlines the words the student spelled, and those typed before the software had written them. The spelling of all others is the software's |
 
 ```mermaid
 flowchart TD
@@ -68,7 +68,7 @@ flowchart TD
 
     B -->|"COMMAND"| F{"<b>Policy guard</b><br/>deterministic rules"}:::decision
     F -->|"Request for answers or hints"| G["<b>Refused and logged</b>"]:::blocked
-    F -->|"Allowed"| E["<b>Intent router</b><br/>Claude picks 1 of 6 tools, or offline rules"]:::command
+    F -->|"Allowed"| E["<b>Intent router</b><br/>fixed rules, else Claude picks 1 of 6 tools"]:::command
     E -->|"Navigate / read back / edit"| D
 
     D --> H[("<b>Signed audit ledger</b><br/>SHA-256 chain + Ed25519, AES-256-GCM at rest")]:::audit
@@ -96,17 +96,18 @@ flowchart TD
   * Hold buttons ignore long-press menus, text selection and scrolling, and the question list uses two columns on small screens.
   * The app can be installed to an Android home screen.
 * **Verbatim dictation.** Every word is the student's. Spoken marks are commands, never words: "comma", "full stop", "question mark", "next line", "next paragraph", "open bracket", "open quotes", "hyphen" and more (**What you can say** on the exam screen lists them all). After "the" they stay words ("the colon"), and "word comma" writes the word itself. Spoken maths becomes typeset notation ("T of n equals 2 T of n over 2 plus n" → T(n) = 2T(n/2) + n), and spoken code becomes Python. Neither is ever solved, completed or corrected.
-* **Spelling by voice.** "Spell H for hat, O for orange, M for mango, E for egg" writes "home" and reads the letters back. Unclear letters write nothing. Single letters work too, but words are recognised better.
+* **Spelling by voice.** "Spell H for hat, O for orange, M for mango, E for egg" writes "home" and reads the letters back. For a name, say "capital" before the letter: "spell capital R for rabbit, A for apple, V for van, I for ink" writes "Ravi". Unclear letters write nothing. Single letters work too, but words are recognised better.
 * **MCQs by voice.** "Option B", "clear my answer", "read the options", "skip this question". Every choice is read back with its text. Only whole phrases count, no AI is involved, and the app holds no answer key.
-* **Zero-assist policy guard.** A deterministic guard refuses requests for answers, hints, formulas, explanations or code fixes before any AI sees them. Refusals are logged neutrally, not as an accusation. Edits of the student's own words, such as "replace prove with show", are never refused. Claude only routes commands to one of six tools, and every word it passes on must be copied exactly from what the student said. Without `ANTHROPIC_API_KEY`, offline rules route commands instead.
+* **Zero-assist policy guard.** A deterministic guard refuses requests for answers, hints, formulas, explanations or code fixes before any AI sees them. Refusals are logged neutrally, not as an accusation. Edits of the student's own words, such as "replace prove with show", are never refused. Fixed rules carry out the allowed commands. Only what they do not understand goes to Claude, if `ANTHROPIC_API_KEY` is set: it may pick one of six tools, and every word it passes on must be copied exactly from what the student said.
 * **Pre-exam word list.** The invigilator approves the technical terms the speech engine should expect, such as "Dijkstra", and freezes the list with the approval passcode. That approval, including the exam time, becomes entry #1 of the audit trail.
 * **Signed, encrypted audit trail.**
   * Every entry is SHA-256 hash-chained and Ed25519-signed, and the final root is signed at submission.
   * Answers, the scratchpad and audit payloads are encrypted with AES-256-GCM.
+  * Every change of an answer signs its fingerprint. An answer that was changed in the database is found, and its answer script is not printed.
   * [`verify_audit.py`](verify_audit.py) re-checks a whole exam with only the public key, without decrypting anything.
 * **Invigilator dashboard.**
   * Live progress and an audit feed that refreshes every 3 seconds, showing each change as a diff.
-  * Refused requests are marked. One click re-checks every hash and signature.
+  * Refused requests are marked. One click re-checks every hash, signature and answer.
   * The student's private scratchpad is never shown.
   * If a candidate's browser is gone after time is over, the invigilator can submit the exam on their behalf.
 * **Fair timing.**
@@ -125,16 +126,27 @@ flowchart TD
 
 ## What's new
 
+**Ready for a real exam room**
+* Computers can be shared. An exam closes 15 minutes after it was submitted, or as soon as the student chooses **Finish and sign out**, so the next student cannot open it.
+* Five wrong approval codes lock only that exam, not every computer in the room.
+* An answer or a PDF that was changed in the database is found. The dashboard can download the signed log.
+* Real exam papers load from a private folder on the server ([how](#real-exam-papers)).
+* Commands no longer wait for Claude. If it does not answer, only unusual phrases are not understood.
+* An exam is open in one tab at a time, so an old tab cannot overwrite newer answers.
+* "Delete last sentence" can no longer delete a whole answer that has no full stop yet.
+* In English papers, marks that a browser adds by itself are dropped, names can be spelled with a capital letter, an edit by voice leaves the rest of the answer alone, and words moved by cut and paste do not count as typed.
+* A key pressed too early is answered with "One moment", instead of losing the words without a message.
+
 **Written and MCQ versions, and a mode for English papers**
 * The first page asks for the kind of exam, and each version has its own link.
 * A new MCQ version with a sample paper of 10 questions. It records the answers; marking stays with the exam body.
 * A strict mode for language papers, with a sample English paper.
-* More spoken marks, which also work with the command key. New commands: "delete last word" (or sentence, line, paragraph) and "skip this question".
+* More spoken marks, which also work with the command key. New commands: "delete last word" (or sentence or paragraph, and in code also line) and "skip this question".
 * In normal subjects the recogniser's own punctuation and capitals now stay. A mark the student says replaces the one the software had put there.
 
 **Speech on the device, in English**
 * Speech recognition and the read-back voice now run in the browser. The setup page downloads them once and shows how far it is.
-* The approved word list tells the recogniser which technical words to expect and how to spell them. For maths, code, commands and language papers, a clean-up step undoes what the recogniser adds by itself (commas, capitals, "2x"). In dictated code it also corrects a few mishearings that cannot be code there, such as "dev f open paren" for "def f open paren"; every line of code is read back, so the student hears the result.
+* The approved word list tells the recogniser which technical words to expect and how to spell them. For maths, code and commands, a clean-up step undoes what the recogniser adds by itself (commas, capitals, "2x"). In language papers the server does that, so it works for every speech engine. In dictated code it also corrects a few mishearings that cannot be code there, such as "dev f open paren" for "def f open paren"; every line of code is read back, so the student hears the result.
 * While speech is still loading, or where it cannot run, the browser's recognition and the device's voice are used, and the exam switches over by itself.
 * The app is in English only. Hindi, Kannada and Hinglish are gone, but names and quotes typed in other scripts still count and print correctly.
 
@@ -163,7 +175,7 @@ flowchart TD
 **Audit fixes** ([#3](https://github.com/bhavik-J/assist-zero/pull/3), [#4](https://github.com/bhavik-J/assist-zero/pull/4))
 * Typing saves at least every 5 seconds, even when the student never pauses.
 * Simultaneous PDF downloads no longer fail.
-* Wrong passcodes lock out only the person who typed them, even behind Render's proxy (`TRUSTED_PROXY_HOPS`, default 1 on Render).
+* Wrong passcodes are counted by address, even behind Render's proxy (`TRUSTED_PROXY_HOPS`, default 1 on Render).
 * Dashboard refreshes re-verify only new audit entries, which makes them much faster. **Verify chain integrity** still checks everything.
 * The Wispr Flow MCP glossary import now needs a passcode.
 * Word counts and integrity checks keep words typed in other scripts whole.
@@ -203,7 +215,7 @@ There are two, because the candidate's browser can read anything typed on the ca
 | **Dashboard** (labelled "Invigilator passcode") | `/invigilator`, on the invigilator's own device | Every exam on the dashboard | `INVIGILATOR_PASSCODE_HASH` |
 | **Approval** | The candidate's screen, before the exam | Approves the word list and exam time, and unlocks the Wispr Flow glossary import. Nothing else | `APPROVAL_PASSCODE_HASH` |
 
-Never type the dashboard passcode on a candidate's screen. Change the approval passcode between sittings, because a candidate who has seen it could approve a later exam. Five wrong attempts lock that client out for 15 minutes.
+Never type the dashboard passcode on a candidate's screen. Change the approval passcode between sittings, because a candidate who has seen it could approve a later exam. Five wrong approval codes lock that exam for 15 minutes, and the others go on. An address is locked after 50 wrong codes, counted separately for approvals and for the dashboard, because a whole exam room can share one address.
 
 * **Not configured (development and the demo):** the backend makes up a random passcode for each empty setting at every start and prints it in its log. On Render, open the backend service's **Logs** and search for `this run only`. Both change every time the backend restarts.
 * **Your own passcodes:** choose two different ones and store only their scrypt hashes.
@@ -252,8 +264,9 @@ With no configuration, the backend uses SQLite (`backend/assist_zero.db`), gener
 | `AUDIT_SIGNING_KEY`, `AUDIT_ENCRYPTION_KEY` | Fixed Ed25519 signing key and AES-256-GCM key (base64, 32 bytes). **Required with `DATABASE_URL`** | Development keys in `backend/.keys/` |
 | `INVIGILATOR_PASSCODE_HASH` | Your own dashboard passcode | A random passcode at every start |
 | `APPROVAL_PASSCODE_HASH` | Your own approval passcode, typed on candidates' screens. Must be a different one | A random passcode at every start |
-| `TRUSTED_PROXY_HOPS` | Proxies in front of the backend, so lockouts count per person | 1 on Render, 0 elsewhere |
-| `ANTHROPIC_API_KEY` | Claude routing for COMMAND mode | Offline rules |
+| `PAPERS_DIR` | Private folder with the [real exam papers](#real-exam-papers) | Only the sample papers |
+| `TRUSTED_PROXY_HOPS` | Proxies in front of the backend, so wrong passcodes are counted by address | 1 on Render, 0 elsewhere |
+| `ANTHROPIC_API_KEY` | Claude, for commands that the fixed rules do not understand | Fixed rules only |
 | `WISPR_API_KEY` | Wispr Flow speech, used only where recognition cannot run on the device, and never in language papers | The browser's own recognition |
 | `PDF_CHROMIUM_PATH` | Your own Chromium for PDFs | Playwright's Chromium |
 
@@ -264,6 +277,21 @@ python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
 Every other setting is described in [`.env.example`](.env.example).
+
+### Real exam papers
+
+**Never put a real paper into this repository.** It is public, so anybody could read the paper before the exam. Put it into a private folder on the server and set `PAPERS_DIR` to that folder:
+
+* **On Render:** open the backend service, choose **Environment**, add each paper under **Secret Files**, and set `PAPERS_DIR` to `/etc/secrets`.
+* **On your own computer:** a folder `papers/` in the project works too, because git ignores it. Set `PAPERS_DIR` to its full path.
+
+A paper is a JSON file like the samples in [`backend/data/`](backend/data):
+
+* `exam_id` must be different for every paper. Questions are numbered 1, 2, 3 and have the ids `Q1`, `Q2`, `Q3`.
+* `"kind": "mcq"` puts it in the MCQ version, and `"language_paper": true` turns on the strict mode. `syllabus_terms` is the word list, and papers without one skip that step.
+* Leave the right answers out. The student's browser gets the questions as they are, so unknown fields are refused.
+
+The server reads the papers when it starts. If one has a mistake, it does not start, and its log names the file and the mistake. Keep a file as long as you need its exams, because the dashboard cannot show them without it.
 
 ---
 
@@ -300,7 +328,7 @@ The end-to-end suite starts its own backend, a mock Wispr Flow server and Vite. 
 * **Environment:**
   * For real use, set `DATABASE_URL` (Postgres), `AUDIT_ENCRYPTION_KEY`, `AUDIT_SIGNING_KEY`, `INVIGILATOR_PASSCODE_HASH` and `APPROVAL_PASSCODE_HASH`. Without a database, every restart deletes all exams.
   * For real use, also choose a plan with at least 1 GB of memory. Making a PDF takes the server to about 500 MB, and the free plan has only 512 MB.
-  * Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed.
+  * Add `ANTHROPIC_API_KEY` and `WISPR_API_KEY` as needed, and [real exam papers](#real-exam-papers) as Secret Files.
 
 ### Frontend: Netlify
 [`frontend/netlify.toml`](frontend/netlify.toml) sets up the build (`npm run build`, publishing `dist`). It also proxies `/api/*` to the Render backend, which keeps sign-in cookies first-party, and serves `index.html` for every app route. Connect the repo with base directory `frontend`.
@@ -322,15 +350,15 @@ Netlify adds a proxy in front of Render's. After one passcode attempt through Ne
 
 The audit certificate PDF lists the session, the final root hash and the public key. Anyone can re-check the exam without access to the answers:
 
-1. In the candidate's browser, open `/api/sessions/<session-id>/audit/export` and save it as `bundle.json`. The route needs that browser's session cookie.
+1. On the invigilator dashboard, open the exam and choose **Download signed audit log**. The student's result page offers it too, until it closes.
 2. Run the verifier with the public key printed on the certificate, so you don't have to trust the key inside the bundle:
 
 ```bash
 pip install cryptography
-python verify_audit.py bundle.json --public-key <key from the certificate>
+python verify_audit.py audit-log-<session>.json --public-key <key from the certificate>
 ```
 
-Any edited, deleted or reordered entry makes the check fail.
+Any edited, deleted or reordered entry makes the check fail. The log holds a fingerprint of each answer, not the answer itself. **Verify chain integrity** on the dashboard also compares the stored answers with these fingerprints.
 
 ---
 
@@ -357,5 +385,3 @@ assist-zero/
 ├── verify_audit.py       # Standalone audit-chain verifier (needs only `cryptography`)
 └── .env.example          # Every setting, with defaults and how to generate keys
 ```
-
-**To add a paper,** put a JSON file like the samples in `backend/data/` and add its name to the list in `exams()` in `backend/app/api.py`. `"kind": "mcq"` puts it in the MCQ version, and `"language_paper": true` turns on the strict mode. `syllabus_terms` is the word list, and papers without one skip that step.

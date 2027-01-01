@@ -31,8 +31,8 @@ Microphone ─▶ AudioWorklet (16 kHz int16, 1 s packets, memory only)
               │                                     final transcript (text only — audio is never stored)
               ▼
   Hold Ctrl+Shift+D ─▶ POST /dictate ─▶ grammar (essay / spoken-math / spoken-code) ─▶ integrity check ─▶ answer
-  Hold Ctrl+Shift+K ─▶ POST /command ─▶ policy guard ─▶ Claude (1 strict tool call) ─▶ schema + verbatim check
-                                            │                 └─(unavailable/rejected)─▶ offline rule parser
+  Hold Ctrl+Shift+K ─▶ POST /command ─▶ policy guard ─▶ offline rule parser ─▶ schema + verbatim check
+                                            │                 └─(not understood)─▶ Claude (1 strict tool call) ─▶ same checks
                                             └─(help request)─▶ refusal + POLICY_TRIGGER
                                     ─▶ deterministic executor (6 tools) ─▶ integrity check ─▶ answer
   Every action ─▶ audit ledger: AES-GCM payload ─▶ SHA-256(prev hash + entry) ─▶ Ed25519 signature ─▶ DB
@@ -59,10 +59,10 @@ Migrations: `backend/migrations/versions/` (4 Alembic revisions). Tables auto-cr
 | Claude isolated: backend-only, 6 strict tools, verbatim-argument check, no access to questions/answers | KMS/HSM key storage and key rotation (keys come from env or 0600 files) |
 | Deterministic policy guard + exact refusal | Tests of on-device speech with real students |
 | Word-level integrity check on every answer change | Multi-worker lockout/rate-limit state (currently per process) |
-| SHA-256 chain + Ed25519 per entry + signed final root; standalone verifier | Re-issuing a candidate's access on a new device |
+| SHA-256 chain + Ed25519 per entry + signed final root; standalone verifier; stored answers compared with their signed fingerprints | Re-issuing a candidate's access on a new device |
 | AES-256-GCM at rest for answers, scratchpad, audit payloads, PDFs | Real UDID/DigiLocker integration (profiles are simulated) |
 | HttpOnly + SameSite=Strict + Secure cookies, hashed tokens, role isolation | Formal security audit / penetration test |
-| scrypt passcode, 5-try lockout, 30 min idle / 8 h expiry | Live verification against real Wispr Flow and Claude (no credentials in the build sandbox) |
+| scrypt passcodes; 5 wrong codes lock one exam, 50 an address; 30 min idle / 8 h expiry; a candidate's access ends 15 min after submission | Live verification against real Wispr Flow and Claude (no credentials in the build sandbox) |
 | Scratchpad redaction, neutral policy-event wording | |
 | Zero audio retention; secrets never reach the browser (scanned in tests) | |
 
@@ -80,9 +80,9 @@ Must = read to explain the system; Should = read for depth; Skip = generated, co
 | `backend/app/api.py` | Setup, dictionary freeze, MCP import | `create_session`, `freeze_dictionary` | ledger, auth | Must |
 | `backend/app/dictionary.py` | Single-term rules | `term_error`, `extract_terms` | — | Should |
 | `backend/app/wispr_mcp.py` | Read-only Wispr MCP glossary adapter | `WisprMCP.glossary_terms` | httpx | Should |
-| `backend/app/exam_api.py` | Exam endpoints, audit verify/export, PDF responses | `run`, `dictate`, `command`, `ui_action`, `verify`, `pdf_response` | executor, ledger, pdf | Must |
+| `backend/app/exam_api.py` | Exam endpoints, sign-out, audit verify/export, PDF responses | `run`, `dictate`, `command`, `ui_action`, `verify`, `pdf_response` | executor, ledger, pdf | Must |
 | `backend/app/executor.py` | **Only code that changes answers**; 6 tools | `dictate`, `command`, `_anchor`, `_edit`, `_scratchpad`, `submit` | router, policy, grammars, integrity, ledger | Must |
-| `backend/app/router.py` | Claude intent router + offline parser | `claude`, `offline`, `validated`, `SYSTEM` | anthropic, tools | Must |
+| `backend/app/router.py` | Offline parser, and the Claude intent router for the rest | `claude`, `offline`, `validated`, `SYSTEM` | anthropic, tools | Must |
 | `backend/app/tools.py` | The six strict tool schemas | `TOOLS`, `claude_tools`, `validate` | Pydantic | Must |
 | `backend/app/policy.py` | Deterministic malpractice guard | `check`, `refusal` | — | Must |
 | `backend/app/integrity.py` | Word-level integrity, verbatim slices | `check`, `find_verbatim` | grammar_code | Must |
