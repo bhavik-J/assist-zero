@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ApiError } from '../lib/api'
 import { btnSecondary, ErrorBanner } from './ui'
 
-/** Fetches a generated PDF (first request renders it, ~1–3 s) and hands it to the browser as a download. */
+/** Fetches a PDF (the first request renders it, ~1–3 s) or the signed log and hands it to the browser as a download. */
 export function DownloadPdf({ path, label, filename }: { path: string; label: string; filename: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -28,7 +28,7 @@ export function DownloadPdf({ path, label, filename }: { path: string; label: st
   return (
     <div className="space-y-2">
       <button type="button" className={btnSecondary} onClick={() => void go()} disabled={busy} aria-busy={busy}>
-        <FileDown aria-hidden className="size-4" />{busy ? 'Rendering signed PDF…' : label}
+        <FileDown aria-hidden className="size-4" />{busy ? 'Preparing your download…' : label}
       </button>
       {error && <ErrorBanner message={error} onRetry={() => void go()} />}
     </div>

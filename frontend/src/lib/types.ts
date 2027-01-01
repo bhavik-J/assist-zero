@@ -34,7 +34,7 @@ export interface ExamSession {
 
 /** `language_paper`: spelling and punctuation are marked, so the software gives no help. Older servers send neither of the two. */
 export interface PaperKind { kind?: 'written' | 'mcq'; language_paper?: boolean }
-export interface ExamSummary extends PaperKind { exam_id: string; title: string; subject: string; duration_minutes: number; question_count: number }
+export interface ExamSummary extends PaperKind { demo?: boolean; exam_id: string; title: string; subject: string; duration_minutes: number; question_count: number }
 
 export interface SimulatedProfile {
   udid: string

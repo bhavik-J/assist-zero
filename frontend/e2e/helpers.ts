@@ -47,18 +47,19 @@ export async function hold(page: Page, letter: 'D' | 'K', transcript: string) {
   await page.keyboard.up(`Key${letter}`); await page.keyboard.up('Shift'); await page.keyboard.up('Control')
 }
 
-/** MOCKED browser recogniser, for language papers: they never use Wispr Flow. Call before startExam, then use holdInBrowser. */
+/** MOCKED browser recogniser, for language papers: they never use Wispr Flow. Call before startExam, then use holdInBrowser.
+ *  window.slowMs: how long it works on the last words. window.startMs: how long the microphone takes to start. */
 export const fakeBrowserSpeech = (page: Page) => page.addInitScript(() => {
   class Fake {
     onstart?: () => void; onend?: () => void; onresult?: (e: unknown) => void
-    start() { setTimeout(() => this.onstart?.()) }
+    start() { setTimeout(() => this.onstart?.(), (window as unknown as { startMs: number }).startMs) }
     stop() {
       this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: (window as unknown as { heard: string }).heard }], { isFinal: true })] })
-      setTimeout(() => this.onend?.())
+      setTimeout(() => this.onend?.(), (window as unknown as { slowMs: number }).slowMs)
     }
     abort() {}
   }
-  Object.assign(window, { SpeechRecognition: Fake, webkitSpeechRecognition: Fake, heard: '' })
+  Object.assign(window, { SpeechRecognition: Fake, webkitSpeechRecognition: Fake, heard: '', slowMs: 0, startMs: 0 })
 })
 
 export async function holdInBrowser(page: Page, letter: 'D' | 'K', transcript: string) {

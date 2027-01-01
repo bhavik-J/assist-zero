@@ -21,7 +21,7 @@ test.each([
   // spelled words reach the server as letters
   ['Spell R-E-C-E-I-V-E.', 'spell R E C E I V E'],
   ['Spell NEC ESS ARY.', 'spell NEC ESS ARY'],
-])('commands and language papers: only the words, without the punctuation and capitals tinyasr adds: %s', (heard, said) => { expect(plain(heard)).toBe(said) })
+])('commands: only the words, without the punctuation and capitals tinyasr adds: %s', (heard, said) => { expect(plain(heard)).toBe(said) })
 
 test.each([
   ['Paging avoids external fragmentation.', 'Paging avoids external fragmentation.'],
@@ -78,8 +78,8 @@ test('a sentence starts in an empty answer, after its end, or on a new line', ()
   expect(speechContext('COMMAND', 'essay', '').sentenceStart).toBe(false)
 })
 
-test('only dictated prose in a normal subject is helped with punctuation', () => {
+test('only dictated prose keeps the punctuation that was added (in language papers the server takes it out)', () => {
   const kind = (...args: Parameters<typeof speechContext>) => speechContext(...args).kind
   expect([kind('DICTATE', 'essay', ''), kind('DICTATE', 'data', '')]).toEqual(['prose', 'prose'])
-  expect([kind('DICTATE', 'essay', '', true), kind('COMMAND', 'essay', ''), kind('DICTATE', 'mcq', '')]).toEqual(['plain', 'plain', 'plain'])
+  expect([kind('COMMAND', 'essay', ''), kind('DICTATE', 'mcq', '')]).toEqual(['plain', 'plain'])
 })

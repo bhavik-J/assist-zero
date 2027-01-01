@@ -19,6 +19,8 @@ export function webSpeechCtor(): RecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
 }
 
+const FINAL_TIMEOUT_MS = 10_000
+
 const ERRORS: Record<string, [SpeechError['code'], string]> = {
   'not-allowed': ['mic-denied', 'Microphone permission was denied. Keyboard typing still works. Allow the microphone in your browser, then choose Retry.'],
   'service-not-allowed': ['mic-denied', 'The browser speech service is blocked. Keyboard typing still works.'],
@@ -33,6 +35,7 @@ export class WebSpeechProvider implements SpeechProvider {
   private finals: string[] = []
   private interim = ''
   private ended: Promise<void> = Promise.resolve()
+  private giveUp: () => void = () => {}
   private error: SpeechError | null = null
 
   private readonly lang: string
@@ -54,7 +57,7 @@ export class WebSpeechProvider implements SpeechProvider {
     }
     return new Promise((resolve, reject) => {
       let started = false
-      this.ended = new Promise((done) => { rec.onend = () => { done(); if (!started) reject(this.error ?? new SpeechError('provider', 'Speech recognition stopped unexpectedly.')) } })
+      this.ended = new Promise((done) => { this.giveUp = done; rec.onend = () => { done(); if (!started) reject(this.error ?? new SpeechError('provider', 'Speech recognition stopped unexpectedly.')) } })
       rec.onstart = () => { started = true; resolve() }
       rec.onerror = (e) => {
         if (e.error === 'no-speech' || e.error === 'aborted') return
@@ -68,7 +71,9 @@ export class WebSpeechProvider implements SpeechProvider {
 
   async stop(): Promise<string> {
     this.rec?.stop()
+    const timer = setTimeout(() => { this.rec?.abort(); this.giveUp() }, FINAL_TIMEOUT_MS) // the page waits for the last words
     await this.ended
+    clearTimeout(timer)
     this.rec = null
     if (this.error && !this.finals.length) throw this.error
     // Words still interim at release are kept: they are the student's own speech.

@@ -81,18 +81,45 @@ test('English paper: no help from keyboard or software, and exact read-back', as
   await expect(box).toHaveValue('one twoone two')
   await box.fill('')
 
-  await holdInBrowser(page, 'D', 'Capital letter ravi went to Delhi full stop next paragraph')
-  await expect(box).toHaveValue('Ravi went to delhi.\n\n')
-  await expect(feedback(page)).toContainText('capital Ravi went to delhi, full stop, new paragraph')
+  await holdInBrowser(page, 'D', 'Capital letter, ravi went to Delhi, yesterday. Full stop. Next paragraph.')  // some browsers add marks
+  await expect(box).toHaveValue('Ravi went to delhi yesterday.\n\n')
+  await expect(feedback(page)).toContainText('capital Ravi went to delhi yesterday, full stop, new paragraph')
   await holdInBrowser(page, 'D', 'spell S E P E R A T E')
-  await expect(box).toHaveValue('Ravi went to delhi.\n\nseperate')  // the student's own mistake stays
+  await expect(box).toHaveValue('Ravi went to delhi yesterday.\n\nseperate')  // the student's own mistake stays
   await expect(feedback(page)).toContainText('seperate: S, E, P, E, R, A, T, E')
   await holdInBrowser(page, 'D', 'spell FRI event')
   await expect(page.getByRole('alert')).toContainText('I could not make out the letters, so nothing was written.')
   await holdInBrowser(page, 'K', 'delete last word')
-  await expect(box).toHaveValue('Ravi went to delhi.')
-  expect(await onServer(page, sid)).toBe('Ravi went to delhi.')
+  await expect(box).toHaveValue('Ravi went to delhi yesterday.')
+  expect(await onServer(page, sid)).toBe('Ravi went to delhi yesterday.')
   expect(asked).toEqual([])  // Wispr Flow is configured in these tests, but it rewrites what was said
+})
+
+test('while the last words are worked out, new ones are not lost without a word', async ({ page }) => {
+  await fakeBrowserSpeech(page)
+  await startExam(page, 'Ananya Rao', 'mocked', 'English')
+  const box = page.locator('#ans-Q1')
+  await page.evaluate(() => { Object.assign(window, { slowMs: 2500 }) })  // a spelled word on a slow phone
+  await holdInBrowser(page, 'D', 'first words')
+  await expect(page.getByRole('button', { name: /^Question 2/ })).toBeDisabled()  // the words belong to this question
+  await holdInBrowser(page, 'D', 'too early')
+  await expect(feedback(page)).toContainText('One moment.')
+  await expect(box).toHaveValue('first words')
+  await page.evaluate(() => { Object.assign(window, { heard: 'second words' }) })
+  const button = page.getByRole('button', { name: 'Hold to dictate' })
+  await button.scrollIntoViewIfNeeded()
+  const { x, y } = (await button.boundingBox())!
+  await page.mouse.move(x + 20, y + 10)
+  await page.mouse.down(); await page.waitForTimeout(200); await page.mouse.up()
+  await expect(feedback(page)).not.toContainText('One moment.')
+  await page.mouse.down(); await page.mouse.up()  // the button on the screen answers too, although it is not ready
+  await expect(feedback(page)).toContainText('One moment.')
+  await expect(box).toHaveValue('first words second words')
+  await expect(feedback(page)).not.toContainText('One moment.')
+  await page.evaluate(() => { Object.assign(window, { slowMs: 0, startMs: 1000, heard: 'third' }) })  // a phone's microphone
+  await page.mouse.down(); await page.mouse.up()  // let go too soon, and pressed again at once
+  await page.mouse.down(); await page.waitForTimeout(200); await page.mouse.up()
+  await expect(feedback(page)).toContainText('One moment.')
 })
 
 test('normal subject: spell check stays on, and marks are written as marks', async ({ page }) => {

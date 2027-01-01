@@ -194,7 +194,7 @@ function SessionView({ sid }: { sid: string }) {
         {verify && (
           <div role="status" className={`rounded-md border p-3 ${verify.valid ? 'border-ok' : 'border-bad'}`}>
             {verify.valid
-              ? <p>Recomputed <strong>{verify.entries_checked}</strong> SHA-256 hashes, checked every previous-hash link and Ed25519 signature{verify.finalised ? ' and the signed final root' : ''}: all valid. ({time(verify.verified_at!)})</p>
+              ? <p>Recomputed <strong>{verify.entries_checked}</strong> SHA-256 hashes, checked every previous-hash link, Ed25519 signature and stored answer{verify.finalised ? ' and the signed final root' : ''}: all valid. ({time(verify.verified_at!)})</p>
               : <ul className="list-inside list-disc text-bad">{verify.errors.map((e, i) => <li key={i}>{e.seq ? `Entry #${e.seq}: ` : ''}{e.reason}</li>)}</ul>}
           </div>
         )}
@@ -219,6 +219,7 @@ function SessionView({ sid }: { sid: string }) {
           <div className="flex flex-wrap gap-3">
             <DownloadPdf path={`/invigilator/sessions/${sid}/documents/audit-certificate.pdf`} label="Download audit certificate (PDF)" filename={`audit-certificate-${sid.slice(0, 8)}.pdf`} />
             <DownloadPdf path={`/invigilator/sessions/${sid}/documents/answer-script.pdf`} label="Download answer script (PDF)" filename={`answer-script-${sid.slice(0, 8)}.pdf`} />
+            <DownloadPdf path={`/invigilator/sessions/${sid}/audit/export`} label="Download signed audit log" filename={`audit-log-${sid.slice(0, 8)}.json`} />
           </div>
         </Section>
       )}

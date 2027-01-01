@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { beforeAll, expect, test } from 'vitest'
-import { Tinyasr } from './tinyasr'
+import { SPELLED, Tinyasr } from './tinyasr'
 
 // The real engine and model from public/speech, and recordings made with the app's own voice.
 const file = (name: string) => { const b = gunzipSync(readFileSync(`public/speech/${name}.gz`)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer }
@@ -56,4 +56,8 @@ test('a word that is spelled "R for rabbit, E for egg" is heard as exactly that'
   const heard = asr.finish()
   expect(heard).toMatch(/^spell .*rabbit.* egg.* cat.* egg.* ink.* van.* egg/i)
   expect(heard).not.toMatch(/e4|eephor/i) // how "E for" comes back without the second try
+})
+
+test.each([['Spell off a rabbit.', true], ['Capital letter, spell off a rabbit.', true], ['They can spell.', false]])('"%s" is listened to a second time: %s', (heard, again) => {
+  expect(SPELLED.test(heard)).toBe(again)
 })

@@ -106,6 +106,34 @@ test('submit locks answers and both PDFs download', async ({ page }) => {
   }
 })
 
+test('after leaving the result page, Back does not open the exam for the next candidate', async ({ page }) => {
+  await startExam(page)
+  await page.getByRole('button', { name: 'Submit exam' }).click()
+  await page.getByRole('button', { name: 'Yes, submit' }).click()
+  await page.getByRole('button', { name: 'Finish and sign out' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await page.goBack()
+  await expect(page.getByRole('alert')).toContainText('does not recognise this exam session')
+  await expect(page.getByRole('button', { name: /Download/ })).toHaveCount(0)
+})
+
+test('an exam is open in one tab only: an older one cannot overwrite the answer', async ({ page, context }) => {
+  const sid = await startExam(page)
+  const elsewhere = { name: 'This exam is open in another tab' }
+  await page.locator('#ans-Q1').fill('Typed in the first tab.')
+  await expect(page.getByText('All changes saved.')).toBeVisible()
+  const second = await context.newPage()
+  await second.route((url) => url.pathname.startsWith('/speech/'), (r) => r.abort())
+  await second.goto(`/exam/${sid}`)
+  await expect(page.getByRole('heading', elsewhere)).toBeVisible()
+  await expect(page.locator('#ans-Q1')).toHaveCount(0)
+  await second.locator('#ans-Q1').press('End'); await second.locator('#ans-Q1').pressSequentially(' Typed in the second.')
+  await page.getByRole('button', { name: 'Go on in this tab' }).click()  // before the second one has saved
+  await expect(second.getByRole('heading', elsewhere)).toBeVisible()
+  await expect(page.locator('#ans-Q1')).toHaveValue('Typed in the first tab. Typed in the second.')
+  await expect.poll(() => onServer(page, sid)).toBe('Typed in the first tab. Typed in the second.')
+})
+
 test('a stale load after refresh cannot overwrite recovered typing', async ({ page }) => {
   await startExam(page)
   const box = page.locator('#ans-Q1')

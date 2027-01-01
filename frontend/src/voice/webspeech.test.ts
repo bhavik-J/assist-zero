@@ -1,5 +1,5 @@
 // MOCKED SpeechRecognition constructor: the browser speech service is not contacted.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { WebSpeechProvider } from './webspeech'
 
 class FakeRec {
@@ -27,6 +27,21 @@ describe('WebSpeechProvider', () => {
     FakeRec.last.emit([['the heap', true], [' prop', false]])
     expect(partials.at(-1)).toBe('the heap prop')
     expect(await p.stop()).toBe('the heap prop')
+  })
+
+  it('does not wait for ever for a browser that never says it has finished', async () => {
+    class Silent extends FakeRec { aborted = false; stop() {} abort() { this.aborted = true } }
+    vi.useFakeTimers()
+    const p = new WebSpeechProvider('en-IN', Silent as never)
+    const started = p.start({ onPartial: () => {} })
+    await vi.advanceTimersByTimeAsync(0); await started
+    FakeRec.last.emit([['the heap', true]])
+    let text: string | null = null
+    void p.stop().then((t) => { text = t })
+    await vi.advanceTimersByTimeAsync(10_000)
+    vi.useRealTimers()
+    expect(text).toBe('the heap')
+    expect((FakeRec.last as Silent).aborted).toBe(true) // the microphone is not left on
   })
 
   it('reports microphone denial', async () => {

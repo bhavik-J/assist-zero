@@ -1,7 +1,7 @@
 import { BookmarkCheck, Bookmark, ChevronLeft, ChevronRight, EyeOff, FileCheck2, Mic, MessageSquareText, ShieldCheck, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { Choices, CodeView, DataChart, Editor, MathPreview } from '../components/exam/Workspaces'
 import { WhatToSay } from '../components/exam/WhatToSay'
 import { Blindfold } from '../components/exam/Blindfold'
@@ -23,6 +23,7 @@ const marks = (q: Question) => `${q.marks} mark${q.marks === 1 ? '' : 's'}`
 const SAVE_DELAY_MS = 800
 const SAVE_MAX_WAIT_MS = 5000 // typing with no 800 ms pause still reaches the server this often
 const LAST_WORDS_MS = 6000 // the server takes answers for 5 seconds after the end, and this page's clock can be a second early
+const WORKING = { DICTATE: 'Writing your words into the answer', COMMAND: 'Checking and routing your command' } as const
 const GIVE_UP_MS = 25_000 // the answer box can be locked meanwhile; the server's slowest reply (Claude, one retry) takes about 17 s
 
 const store = {
@@ -36,8 +37,27 @@ function fmt(s: number) {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(sec).padStart(2, '0')}`
 }
 
+/** One active tab for each exam, the newest: an older one still shows an older answer, and typing there would overwrite the new one. */
 export function ExamPage() {
   const { sid = '' } = useParams()
+  const [elsewhere, setElsewhere] = useState(false)
+  useEffect(() => {
+    let here = true, release = () => {}
+    navigator.locks?.request(`az:${sid}`, { steal: true }, () => new Promise<void>((done) => { release = done }))
+      .catch(() => { if (here) setElsewhere(true) })  // a newer tab has taken the lock
+    return () => { here = false; release() }
+  }, [sid])
+  if (!elsewhere) return <Exam key={sid} sid={sid} />
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">This exam is open in another tab</h1>
+      <p>Your answers are safe. Go on in the other tab, or here: then the other one stops.</p>
+      <button type="button" className={btnPrimary} onClick={() => window.location.reload()} autoFocus>Go on in this tab</button>
+    </div>
+  )
+}
+
+function Exam({ sid }: { sid: string }) {
   const [paper, setPaper] = useState<ExamPaper | null>(null)
   const [answers, setAnswers] = useState<Record<string, AnswerView>>({})
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -165,7 +185,7 @@ export function ExamPage() {
     const qid = live.current.current
     // Voice changes the saved answer, so typing is saved first. The box locks before that (flushSync: at once), because
     // anything typed later would still be based on the old answer, and saving it would undo the spoken words.
-    flushSync(() => { setRewriting(true); setBusy(m === 'DICTATE' ? 'Writing your words into the answer' : 'Checking and routing your command') })
+    flushSync(() => { setRewriting(true); setBusy(WORKING[m]) })
     try {
       const unsaved = (await flushSaves())[qid]
       if (unsaved) throw unsaved
@@ -183,14 +203,15 @@ export function ExamPage() {
   const typeNow = useCallback(() => live.current.paper?.questions.find((q) => q.id === live.current.current)?.type, [])
   const begin = useCallback((key: Exclude<Mode, 'IDLE'>) => {
     const l = live.current
-    if (l.mode !== 'IDLE' || l.busy || l.status !== 'in_progress') return
+    if (l.mode !== 'IDLE' || l.status !== 'in_progress') return
     const type = typeNow()
     const m = type === 'mcq' ? 'COMMAND' : key // there is nothing to dictate, so both keys take a command
+    // Said aloud, or the student would talk to a microphone that is not listening yet.
+    if (l.busy || !voice.press(speechContext(m, type, l.drafts[l.current] ?? ''))) { say('One moment.'); return }
     stopSpeaking()
     setMode(m)
     announce(m === 'DICTATE' ? 'Dictation mode. Speak your answer.' : 'Command mode. Speak a command.')
-    voice.press(speechContext(m, type, l.drafts[l.current] ?? '', l.paper?.language_paper))
-  }, [voice, typeNow])
+  }, [voice, typeNow, say])
 
   const { release } = voice
   const lastWords = useRef<Promise<void>>(Promise.resolve())
@@ -199,11 +220,11 @@ export function ExamPage() {
     const m = live.current.mode
     if (m !== 'IDLE') {
       setMode('IDLE')
-      lastWords.current = release().then(async (text) => {
+      lastWords.current = release(() => setBusy(WORKING[m])).then(async (text) => {  // the words still belong to this question
         if (text === null) return          // the voice engine already reported why
         if (!text.trim()) { say('Nothing was heard. Nothing was changed.'); return }
         await send(m, text)
-      })
+      }).finally(() => setBusy(false))
     }
     return lastWords.current
   }, [release, send, say])
@@ -523,11 +544,12 @@ function Receipt({ r }: { r: ActionResult }) {
   )
 }
 
+/** Not really disabled while the exam page is busy: then a press is answered with "One moment", and the button keeps the focus. */
 function HoldButton({ label, combo, variant, active, disabled, onDown, onUp, className = '' }: { label: string; combo: string; variant: 'dictate' | 'command'; active: boolean; disabled: boolean; onDown: () => void; onUp: () => void; className?: string }) {
   const key = (e: React.KeyboardEvent, fn: () => void) => { if ((e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) fn() } }
   const look = variant === 'dictate' ? btnPrimary : `${btnSecondary} border-warn`
   return (
-    <button type="button" className={`${look} hold-touch px-5 py-3 text-lg ${className} ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo || undefined}
+    <button type="button" className={`${look} hold-touch px-5 py-3 text-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-60 ${className} ${active ? 'ring-4 ring-[var(--focus)]' : ''}`} aria-disabled={disabled} aria-pressed={active} aria-keyshortcuts={combo || undefined}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onDown() }} onPointerUp={onUp} onPointerCancel={onUp}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => key(e, onDown)} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onUp() } }}>
@@ -565,6 +587,7 @@ interface Verify { valid: boolean; entries_checked: number; policy_triggers: num
 function Submitted({ sid, result, answered, total }: { sid: string; result: SubmitResult; answered: number; total: number }) {
   const [v, setV] = useState<Verify | null>(null)
   const [vError, setVError] = useState<string | null>(null)
+  const nav = useNavigate()
   const check = useCallback(() => {
     setVError(null)
     api<Verify>(`/sessions/${sid}/audit/verify`).then(setV, (e: Error) => setVError(e.message))
@@ -611,9 +634,13 @@ function Submitted({ sid, result, answered, total }: { sid: string; result: Subm
           {result.final_signature && <Hash label="Ed25519 signature" value={result.final_signature} />}
           <Hash label="Session" value={sid} />
         </dl>
-        <p className="mt-3 text-sm text-muted">Anyone can re-check this exam with only the public key: export <span className="font-mono">/api/sessions/&lt;id&gt;/audit/export</span> and run <span className="font-mono">verify_audit.py</span>.</p>
+        <p className="my-3 text-sm text-muted">Anyone can re-check this exam with only the public key: download the signed audit log and run <span className="font-mono">verify_audit.py</span>.</p>
+        <DownloadPdf path={`/sessions/${sid}/audit/export`} label="Download signed audit log" filename={`audit-log-${sid.slice(0, 8)}.json`} />
       </details>
-      <Link className="underline" to="/">Return to setup</Link>
+      <div className="space-y-2">
+        <p>Download what you need now. This page closes 15 minutes after the exam was submitted, so that nobody else at this computer can open your answers.</p>
+        <button type="button" className={btnSecondary} onClick={() => { void api(`/sessions/${sid}/leave`, { method: 'POST' }).catch(() => {}).then(() => nav('/')) }}>Finish and sign out</button>
+      </div>
     </div>
   )
 }

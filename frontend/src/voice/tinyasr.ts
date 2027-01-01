@@ -23,7 +23,7 @@ const SILENT = 0.02 // louder than a quiet room
 const SPELLING = `apple ball cat dog egg fish goat hat ink jug kite lion mango nest orange pen queen rabbit sun tiger umbrella van watch
   xray yellow zebra`.split(/\s+/).map((word) => `${word[0].toUpperCase()} for ${word}`)
 const SPELLING_WEIGHT = 2 // a stronger hint adds letters that nobody said
-const SPELLED = /^spell\b/i
+export const SPELLED = /^(?:capital letter\W+)?spell\b/i
 
 export class Tinyasr {
   private readonly x: Exports

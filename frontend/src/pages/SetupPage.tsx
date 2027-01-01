@@ -128,7 +128,7 @@ export function SetupPage({ kind }: { kind: 'written' | 'mcq' }) {
         ))}
       </ol>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        {exams.map((x, i) => (
+        {exams.filter((x) => x.demo !== false).map((x, i) => (
           <button key={x.exam_id} type="button" className={`${i ? btnSecondary : btnPrimary} px-5 py-3 text-lg`} onClick={() => startDemo(x)} disabled={!demo || !!submitting}>
             {submitting === 'demo' ? 'Creating demo session…' : x.language_paper ? `Start ${x.subject} demo` : 'Start demo exam'}<ArrowRight aria-hidden className="size-5" />
           </button>

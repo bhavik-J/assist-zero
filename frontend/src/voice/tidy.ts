@@ -1,12 +1,12 @@
-/** What the words are for. "prose": an answer in a normal subject. "plain": only the words, for commands and for language
- *  papers, where every mark must come from the student. `sentenceStart`: the next word begins a sentence of the answer. */
+/** What the words are for. "prose": an answer. "plain": only the words, for commands. `sentenceStart`: the next word begins a
+ *  sentence of the answer. In language papers the server takes out every mark that was not said, whatever engine wrote it. */
 export interface SpeechContext { kind: 'prose' | 'plain' | 'math' | 'code'; sentenceStart: boolean }
 
 /** Commands keep their words: only dictated code has its mishearings read as code. */
-export function speechContext(mode: 'DICTATE' | 'COMMAND', questionType: string | undefined, answer: string, languagePaper = false): SpeechContext {
+export function speechContext(mode: 'DICTATE' | 'COMMAND', questionType: string | undefined, answer: string): SpeechContext {
   const dictated = mode === 'DICTATE'
   const kind = questionType === 'math' || (questionType === 'code' && dictated) ? questionType
-    : dictated && !languagePaper && questionType !== 'mcq' ? 'prose' : 'plain'
+    : dictated && questionType !== 'mcq' ? 'prose' : 'plain'
   return { kind, sentenceStart: kind === 'prose' && /(^|[.?!\n])\s*$/.test(answer) }
 }
 
